@@ -1,0 +1,69 @@
+# Dependencies and package-manager state
+/node_modules/
+/.pnp/
+.pnp.*
+.yarn/*
+!.yarn/patches/
+!.yarn/plugins/
+!.yarn/releases/
+!.yarn/versions/
+
+# Vinext / Vite / build output
+/.next/
+/.vinext/
+/dist/
+/out/
+/.vite/
+*.tsbuildinfo
+
+# Tests and reports
+/coverage/
+/test-results/
+/playwright-report/
+
+# Environment and local secrets
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+*.pem
+*.key
+
+# Cloudflare Wrangler / Miniflare / local D1 state
+/.wrangler/
+/.mf/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite3
+*.db
+*.db-shm
+*.db-wal
+
+# Generated exports, backups, logs and temporary work
+/exports/
+/export/
+/backups/
+/logs/
+/outputs/
+/work/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Hosting/provider state
+/.vercel/
+
+# Editors and operating systems
+.DS_Store
+Thumbs.db
+Desktop.ini
+/.idea/
+/.vscode/
+*.swp
+*.swo
+

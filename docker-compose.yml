@@ -1,0 +1,28 @@
+services:
+  app:
+    build:
+      context: .
+      target: development
+    env_file:
+      - .env
+    environment:
+      EMAIL_MODE: ${EMAIL_MODE:-console}
+      CRON_SECRET: ${CRON_SECRET:-local-docker-change-me}
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      - birthday-reminder-wrangler:/app/.wrangler
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:3000/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  birthday-reminder-wrangler:
