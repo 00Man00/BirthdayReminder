@@ -108,7 +108,7 @@
 
 ## 4. 当前状态与已知问题
 
-这是一个“功能主体与本地验证均已完成、真实邮件凭据与外部调度仍需配置”的版本。Sites 项目已经创建，项目 ID 已安全写入 `.openai/hosting.json`；实际线上状态应以 Sites 当前部署记录为准。
+这是一个“功能主体、本地验证和首次私有部署均已完成，真实邮件凭据与外部调度仍需配置”的版本。Sites 项目 ID 已写入 `.openai/hosting.json`，版本 1 已成功发布到仅所有者可访问的正式站点：<https://niannian-birthday-reminder-00man00.nhubao6n6.chatgpt.site>。
 
 ### 4.1 已完成的验证
 
@@ -132,14 +132,24 @@
 ### 4.3 仍需外部配置或线上验证
 
 - 真实 Resend API Key 与已验证发件地址尚未提供，因此当前只能证明邮件逻辑正确，不能证明外网投递成功。
+- 当前 Sites 部署的环境变量修订号为 0，尚未设置 `EMAIL_MODE`、`RESEND_API_KEY`、`RESEND_FROM_EMAIL` 或 `CRON_SECRET`；生产任务接口会安全拒绝未配置的调度请求。
 - GitHub Actions Secrets 仍需设置 `SITE_URL`、`CRON_SECRET`；私有站点还需按用户明确授权生成并设置 `SITES_BYPASS_TOKEN`。
-- 首次生产部署后应使用真实账号新增一条测试人物，发送测试邮件，并手动触发一次 GitHub Actions workflow。
+- 应使用真实 ChatGPT 账号打开正式站点，新增一条测试人物并验证 D1 持久化；配置 Resend 后再发送测试邮件并手动触发一次 GitHub Actions workflow。
 
-### 4.4 分享卡片
+### 4.4 当前发布与仓库状态
+
+- Sites 版本：1。
+- 发布状态：`succeeded`。
+- 正式地址：<https://niannian-birthday-reminder-00man00.nhubao6n6.chatgpt.site>。
+- 访问范围：owner-only 私有站点。
+- 已发布源码提交：`b3cb01c34362184e5b444324bd288d8056bfb864`。
+- GitHub `main` 已包含上述提交；本 HANDOFF 更新完成后会产生一个新的纯文档提交。
+
+### 4.5 分享卡片
 
 Sites 规范要求的品牌分享卡已经生成并保存为 `public/og.png`，中文文案为“念念 / 记住重要的人，准时送达心意。”，未包含任何用户资料。`app/layout.tsx` 已设置 Open Graph 与 X 图片元数据。
 
-### 4.5 自动邮件的外部依赖
+### 4.6 自动邮件的外部依赖
 
 源码已经包含邮件发送和调度入口，但真正发信还需要部署者提供：
 
@@ -160,15 +170,13 @@ Sites 规范要求的品牌分享卡已经生成并保存为 `public/og.png`，�
 3. 若站点保持私有，只有在用户明确要求后才能生成 SIWC bypass token，并保存为 GitHub Secret `SITES_BYPASS_TOKEN`。
 4. 每次环境变量变更后保存并重新部署一个 Site 版本。
 
-### 阶段 B：最终构建与 Sites 发布/复核
+### 阶段 B：Sites 复核与环境变量更新
 
-1. 保持开发服务器运行。
-2. `npm run build` 成功后再发布。
-3. 复用 `.openai/hosting.json` 中已有的 `project_id`，不要再次调用 `create_site`。
-4. 设置 Sites 运行时变量；没有用户提供的 Resend Key 时，不得假装真实邮件已经可用。
-5. 提交精确的已验证源码，打包并保存 Site 版本。
-6. 使用 owner-only 私有部署。
-7. 部署成功后复用浏览器 tab 打开正式 URL。
+1. 复用 `.openai/hosting.json` 中已有的 `project_id`，不要再次调用 `create_site`。
+2. 先登录现有正式站点，验证账号跳转和新增联系人能写入生产 D1。
+3. 获得用户提供/授权的 Resend 配置后，设置 Sites 运行时变量；不得把密钥写入仓库。
+4. 环境变量更新不会自动作用于旧部署，需要重新保存并部署一个 Site 版本。
+5. 后续源码改动仍须先完成 `npm run lint`、`npx tsc --noEmit`、`npm test`，再提交、打包和部署。
 
 ### 阶段 C：GitHub 调度配置
 
