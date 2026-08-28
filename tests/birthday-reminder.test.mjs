@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+import {
+  nextBirthdayOccurrence,
+  nextBirthdayDate,
+} from "../lib/birthday.ts";
+import { buildBirthdayEmail } from "../lib/email-template.ts";
+import {
+  constantTimeEqual,
+  dueReminderDays,
+  notificationIdempotencyKey,
+} from "../lib/reminder-logic.ts";
+
+const root = new URL("../", import.meta.url);
+
+function birthday(overrides = {}) {
+  return {
+    calendarType: "solar",
+    month: 8,
+    day: 28,
+    birthYear: null,
+    isLeapMonth: false,
+    leapMonthPolicy: "leap_if_exists_else_regular",
+    shortMonthPolicy: "last_day",
+    feb29Policy: "feb_28",
+    ...overrides,
+  };
+}
+
+test("公历生日支持当天和跨年计算", () => {
+  assert.equal(
+    nextBirthdayDate(birthday(), { year: 2026, month: 8, day: 28 }),
+    "2026-08-28",
+  );
+  const nextYear = nextBirthdayOccurrence(
+    birthday(),
+    { year: 2026, month: 8, day: 29 },
+  );
+  assert.equal(nextYear.dateString, "2027-08-28");
+  assert.equal(nextYear.daysUntil, 364);
+});
+
+test("2 月 29 日的三种策略分别落到正确日期", () => {
+  const base = birthday({ month: 2, day: 29 });
+  const from = { year: 2023, month: 1, day: 1 };
+  assert.equal(nextBirthdayDate({ ...base, feb29Policy: "feb_28" }, from), "2023-02-28");
+  assert.equal(nextBirthdayDate({ ...base, feb29Policy: "mar_01" }, from), "2023-03-01");
+  assert.equal(nextBirthdayDate({ ...base, feb29Policy: "leap_years_only" }, from), "2024-02-29");
+});
+
+test("2020 年普通四月与闰四月不会混淆", () => {
+  const base = birthday({
+    calendarType: "lunar",
+    month: 4,
+    day: 1,
+  });
+  const from = { year: 2020, month: 1, day: 1 };
+  assert.equal(nextBirthdayDate(base, from), "2020-04-23");
+  assert.equal(
+    nextBirthdayDate({
+      ...base,
+      isLeapMonth: true,
+      leapMonthPolicy: "same_leap_month_only",
+    }, from),
+    "2020-05-23",
+  );
+});
+
+test("2023 年闰二月按同名闰月计算", () => {
+  const from = { year: 2023, month: 1, day: 1 };
+  const base = birthday({ calendarType: "lunar", month: 2, day: 1 });
+  assert.equal(nextBirthdayDate(base, from), "2023-02-20");
+  assert.equal(
+    nextBirthdayDate({
+      ...base,
+      isLeapMonth: true,
+      leapMonthPolicy: "same_leap_month_only",
+    }, from),
+    "2023-03-22",
+  );
+});
+
+test("农历三十遇小月支持月末、下月初一和跳过", () => {
+  const from = { year: 2023, month: 1, day: 1 };
+  const base = birthday({ calendarType: "lunar", month: 1, day: 30 });
+  assert.equal(nextBirthdayDate({ ...base, shortMonthPolicy: "last_day" }, from), "2023-02-19");
+  assert.equal(nextBirthdayDate({ ...base, shortMonthPolicy: "next_month_first" }, from), "2023-02-20");
+  assert.equal(nextBirthdayDate({ ...base, shortMonthPolicy: "skip_year" }, from), "2025-02-27");
+});
+
+test("提前 7 天跨年提醒和当天提醒互不重复", () => {
+  const occurrence = { year: 2027, month: 1, day: 3 };
+  assert.deepEqual(
+    dueReminderDays([7, 0, 7], occurrence, { year: 2026, month: 12, day: 27 }),
+    [7],
+  );
+  assert.deepEqual(
+    dueReminderDays([7, 0], occurrence, occurrence),
+    [0],
+  );
+  assert.deepEqual(
+    dueReminderDays([7, 0], occurrence, { year: 2026, month: 12, day: 28 }),
+    [],
+  );
+});
+
+test("提醒幂等键会区分提前提醒与当天提醒", () => {
+  const early = notificationIdempotencyKey("person-1", "2027-01-03", 7);
+  const today = notificationIdempotencyKey("person-1", "2027-01-03", 0);
+  assert.notEqual(early, today);
+  assert.equal(early, "birthday/person-1/2027-01-03/7/email");
+});
+
+test("定时任务密钥使用恒定时间比较语义", () => {
+  assert.equal(constantTimeEqual("same-secret", "same-secret"), true);
+  assert.equal(constantTimeEqual("same-secret", "different"), false);
+  assert.equal(constantTimeEqual("生日提醒", "生日提醒"), true);
+  assert.equal(constantTimeEqual("生日提醒", "生日提酲"), false);
+});
+
+test("邮件 HTML 会转义用户输入", () => {
+  const message = buildBirthdayEmail({
+    to: "owner@example.com",
+    recipientName: "<script>alert(1)</script>",
+    personName: "<img src=x onerror=alert(1)>",
+    relationship: "朋友 & 同事",
+    leadDays: 7,
+    occurrenceDate: "2027-01-03",
+    birthdayDisplay: "公历 <1月3日>",
+  });
+
+  assert.doesNotMatch(message.html, /<script>|<img src=x/i);
+  assert.match(message.html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(message.html, /朋友 &amp; 同事/);
+  assert.match(message.text, /朋友 & 同事/);
+});
+
+test("生产页面元数据不含 starter 标记", async () => {
+  const [layout, page] = await Promise.all([
+    readFile(new URL("app/layout.tsx", root), "utf8"),
+    readFile(new URL("app/page.tsx", root), "utf8"),
+  ]);
+  const source = `${layout}\n${page}`;
+  assert.match(source, /念念/);
+  assert.doesNotMatch(source, /Starter Project|codex-preview|Building your site/i);
+});

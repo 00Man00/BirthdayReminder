@@ -15,11 +15,13 @@ export const metadata: Metadata = {
     description: "记住重要的人，准时送达心意。",
     type: "website",
     locale: "zh_CN",
+    images: [{ url: "/og.png", width: 1733, height: 909, alt: "念念 · 记住重要的人，准时送达心意。" }],
   },
   twitter: {
-    card: "summary",
+    card: "summary_large_image",
     title: "念念 · 生日提醒",
     description: "记住重要的人，准时送达心意。",
+    images: ["/og.png"],
   },
 };
 

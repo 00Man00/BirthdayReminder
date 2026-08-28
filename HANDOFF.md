@@ -1,7 +1,7 @@
 # BirthdayReminder / 念念 — AI 接手文档
 
-更新日期：2026-08-27  
-工作目录：`D:\Keona_file\小工具`  
+更新日期：2026-08-28
+工作目录：`D:\Keona_file\小工具`
 目标仓库：`https://github.com/00Man00/BirthdayReminder.git`
 
 ## 1. 项目背景
@@ -108,41 +108,36 @@
 
 ## 4. 当前状态与已知问题
 
-这是一个“功能主体已写完、验证和线上配置仍需收尾”的版本。下一位 AI 不应假设已经正式上线。
+这是一个“功能主体与本地验证均已完成、真实邮件凭据与外部调度仍需配置”的版本。Sites 项目已经创建，项目 ID 已安全写入 `.openai/hosting.json`；实际线上状态应以 Sites 当前部署记录为准。
 
 ### 4.1 已完成的验证
 
 - `npx tsc --noEmit` 已通过。
-- Drizzle 已生成首个迁移：`drizzle/0000_tiny_monster_badoon.sql`。
-- 初版页面曾在本地开发服务器返回 HTTP 200。
-- 文档中的 Wrangler 本地配置已做过静态/本地校验。
+- `npm run lint` 已通过，无错误或警告。
+- `npm test` 已通过；现有 10 项核心测试覆盖公历跨年、2 月 29 日三种策略、2020 闰四月、2023 闰二月、农历小月三种策略、提前 7 天跨年、提醒幂等键、恒定时间密钥比较、邮件 HTML 转义与生产元数据。
+- `npm test` 内含的 `npm run build` 已通过，所有页面和 API 路由均产出 Cloudflare Worker 兼容构建。
+- 本地页面返回 HTTP 200。
+- 本地 D1 真实链路已验证：session → 创建公历/农历人物 → 编辑 → 导出 → 导入 → 未授权任务返回 401 → console 邮件 → 重复执行不重复发送 → 精确清理测试数据。
+- 端到端验证结束后，本地联系人恢复为 0；临时人物均按创建时返回的 UUID 删除。
+- Drizzle 首个迁移保存在 `drizzle/0000_tiny_monster_badoon.sql`。
 
-### 4.2 尚未通过的验证
+### 4.2 本轮修复
 
-`npm run lint` 当前仍有问题，集中在 `app/BirthdayApp.tsx`：
+- `PersonModal` 已改为可维护的多行 JSX，不再修改 props，并补全 label/control 关联、按钮 pressed 状态和字段 ID。
+- 首次加载不再在 effect 主体中同步触发级联状态更新。
+- 邮件模板与提醒日期判断拆成无数据库依赖的纯逻辑模块，便于单元测试。
+- 修复过期提前提醒：生日当天只触发当天节点，不会再补发一封文案仍写着“还有 7 天”的错误邮件。
+- 已生成并接入 `public/og.png` 品牌分享卡，Open Graph 与 X 元数据均引用该资源。
 
-1. 初始数据加载在 effect 中同步触发状态更新，被新版 React hooks lint 规则拦截。
-2. `PersonModal` 内部曾对 props 变量重新赋值，需要改成局部变量。
-3. 部分复合 label 需要显式 `htmlFor`/`id` 或 `aria-label`。
-4. `autoFocus` 被可访问性规则禁止。
-5. `app/api/people/route.ts` 有未使用的 `desc` import。
-6. `lib/reminders.ts` 有未使用的 `formatLocalDate` import。
+### 4.3 仍需外部配置或线上验证
 
-旧的 `tests/rendered-html.test.mjs` 仍是 starter skeleton 测试，必须删除或重写；否则 `npm test` 必然失败。
-
-### 4.3 尚未进行的验证
-
-- 尚未重新执行最终 `npm run lint`。
-- 尚未执行最终 `npm test`。
-- 尚未执行最终 `npm run build`。
-- 尚未用本地 D1 完成一次真实 CRUD → 定时任务 → console 邮件的端到端测试。
-- 尚未验证导出/导入往返。
-- 尚未验证两次执行相同定时任务不会重复生成成功邮件。
-- 尚未部署 OpenAI Sites。
+- 真实 Resend API Key 与已验证发件地址尚未提供，因此当前只能证明邮件逻辑正确，不能证明外网投递成功。
+- GitHub Actions Secrets 仍需设置 `SITE_URL`、`CRON_SECRET`；私有站点还需按用户明确授权生成并设置 `SITES_BYPASS_TOKEN`。
+- 首次生产部署后应使用真实账号新增一条测试人物，发送测试邮件，并手动触发一次 GitHub Actions workflow。
 
 ### 4.4 分享卡片
 
-按 Sites 规范曾发起一次 ImageGen 社交分享卡生成，但工具因网络错误失败，没有生成 `public/og.png`。当前 metadata 只设置文字，没有引用不存在的图片；这是安全状态。不要加入通用占位图。
+Sites 规范要求的品牌分享卡已经生成并保存为 `public/og.png`，中文文案为“念念 / 记住重要的人，准时送达心意。”，未包含任何用户资料。`app/layout.tsx` 已设置 Open Graph 与 X 图片元数据。
 
 ### 4.5 自动邮件的外部依赖
 
@@ -158,64 +153,24 @@
 
 ## 5. 下一位 AI 建议按此顺序继续
 
-### 阶段 A：修复静态检查
+### 阶段 A：真实邮件与 Sites 环境
 
-1. 重构 `PersonModal` 为可读的多行 JSX。
-2. 用局部 `normalizedDraft`，不要修改 props。
-3. 所有 label 使用显式 `htmlFor` 和 control `id`。
-4. 删除 `autoFocus`。
-5. 将初次加载延迟到 effect 回调中的异步任务，或调整数据加载结构以满足 lint。
-6. 删除未使用 imports。
-7. 运行：
+1. 让用户在 Resend 中提供/授权一个项目专用 API Key，并确认 `RESEND_FROM_EMAIL` 所属域名已验证。
+2. 生成至少 32 个随机字节的 `CRON_SECRET`，同时设置到 Sites Secret 与 GitHub Actions Secret；不要写入仓库。
+3. 若站点保持私有，只有在用户明确要求后才能生成 SIWC bypass token，并保存为 GitHub Secret `SITES_BYPASS_TOKEN`。
+4. 每次环境变量变更后保存并重新部署一个 Site 版本。
 
-   ```powershell
-   npx tsc --noEmit
-   npm run lint
-   ```
-
-### 阶段 B：补测试
-
-删除或重写 starter 测试，至少覆盖：
-
-1. 公历当天、跨年。
-2. 2 月 29 日三种策略。
-3. 2020 普通四月初一与闰四月初一不能混淆。
-4. 2023 闰二月。
-5. 农历小月三十的三种策略。
-6. 提前 7 天跨年。
-7. `dueReminderDays([7,0])` 在提前日与生日当天的结果。
-8. `constantTimeEqual`。
-9. 邮件模板不会把用户输入当 HTML 执行。
-10. 生产页面 metadata 不包含 starter 标记。
-
-然后运行：
-
-```powershell
-npm test
-```
-
-### 阶段 C：本地端到端验证
-
-1. 复制 `.env.example` 为 `.env.local`，使用 `EMAIL_MODE=console` 和本地 `CRON_SECRET`。
-2. 启动 `npm run dev`。
-3. 依次测试 session、创建公历联系人、创建农历联系人、编辑、删除。
-4. 调用 `/api/jobs/reminders`，确认 console 邮件和 `notification_log`。
-5. 重复调用，确认幂等。
-6. 测试导出后重新导入。
-
-注意：开发服务器和构建工具在当前 Windows 沙箱中有时需要允许子进程执行。
-
-### 阶段 D：最终构建与 Sites 发布
+### 阶段 B：最终构建与 Sites 发布/复核
 
 1. 保持开发服务器运行。
 2. `npm run build` 成功后再发布。
-3. 用 Sites 创建私有站点并把 `project_id` 写回 `.openai/hosting.json`。
+3. 复用 `.openai/hosting.json` 中已有的 `project_id`，不要再次调用 `create_site`。
 4. 设置 Sites 运行时变量；没有用户提供的 Resend Key 时，不得假装真实邮件已经可用。
 5. 提交精确的已验证源码，打包并保存 Site 版本。
 6. 使用 owner-only 私有部署。
 7. 部署成功后复用浏览器 tab 打开正式 URL。
 
-### 阶段 E：GitHub 调度配置
+### 阶段 C：GitHub 调度配置
 
 1. 仓库 Actions Secrets 设置 `SITE_URL` 和 `CRON_SECRET`。
 2. 私有 Site 的 bypass token 只能在用户明确要求后生成。

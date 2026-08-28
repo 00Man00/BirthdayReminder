@@ -2,10 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { ensureDatabase, getD1, getDb } from "@/db";
 import { notificationLog, people, userSettings, type PersonRow } from "@/db/schema";
 import {
-  addDays,
   birthdayDisplayLabel,
-  daysBetween,
-  formatLocalDate,
   localDateInTimezone,
   nextBirthdayOccurrence,
   parseLocalDate,
@@ -13,6 +10,16 @@ import {
 } from "@/lib/birthday";
 import { sendBirthdayEmail } from "@/lib/email";
 import { birthdayDefinitionFromRow, parseStoredReminderDays } from "@/lib/people";
+import {
+  dueReminderDays,
+  notificationIdempotencyKey,
+} from "@/lib/reminder-logic";
+
+export {
+  constantTimeEqual,
+  dueReminderDays,
+  notificationIdempotencyKey,
+} from "@/lib/reminder-logic";
 
 const MAX_ATTEMPTS = 3;
 const PROCESSING_STALE_MS = 30 * 60 * 1000;
@@ -25,22 +32,6 @@ export type ReminderScanResult = {
   failed: number;
   skipped: number;
 };
-
-export function dueReminderDays(
-  reminderDays: number[],
-  occurrenceDate: LocalDate,
-  today: LocalDate,
-): number[] {
-  return [...new Set(reminderDays)]
-    .filter((leadDays) => {
-      if (!Number.isInteger(leadDays) || leadDays < 0) return false;
-      const scheduledDate = addDays(occurrenceDate, -leadDays);
-      const reachedScheduledDate = daysBetween(scheduledDate, today) >= 0;
-      const birthdayNotPassed = daysBetween(today, occurrenceDate) >= 0;
-      return reachedScheduledDate && birthdayNotPassed;
-    })
-    .sort((a, b) => b - a);
-}
 
 export async function runReminderScan(
   instant = new Date(),
@@ -152,26 +143,6 @@ export async function runReminderScan(
   return result;
 }
 
-export function notificationIdempotencyKey(
-  personId: string,
-  occurrenceDate: string,
-  leadDays: number,
-): string {
-  return `birthday/${personId}/${occurrenceDate}/${leadDays}/email`;
-}
-
-export function constantTimeEqual(left: string, right: string): boolean {
-  const encoder = new TextEncoder();
-  const a = encoder.encode(left);
-  const b = encoder.encode(right);
-  const length = Math.max(a.length, b.length);
-  let mismatch = a.length ^ b.length;
-  for (let index = 0; index < length; index += 1) {
-    mismatch |= (a[index] ?? 0) ^ (b[index] ?? 0);
-  }
-  return mismatch === 0;
-}
-
 type NotificationClaim = { id: string };
 
 async function claimNotification(
@@ -269,4 +240,3 @@ async function markNotificationFailed(id: string, error: unknown): Promise<void>
     })
     .where(eq(notificationLog.id, id));
 }
-

@@ -191,7 +191,10 @@ export function BirthdayApp() {
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(""), 3200);
@@ -405,7 +408,7 @@ export function BirthdayApp() {
                   <label className="field"><span>所在时区</span><select value={settings.timezone} onChange={(event) => setSettings({ ...settings, timezone: event.target.value })}><option value="Asia/Shanghai">中国标准时间</option><option value="Asia/Hong_Kong">香港时间</option><option value="Asia/Taipei">台北时间</option><option value="Asia/Singapore">新加坡时间</option><option value="America/Los_Angeles">美国太平洋时间</option><option value="America/New_York">美国东部时间</option><option value="Europe/London">伦敦时间</option></select></label>
                   <label className="field"><span>提醒时间</span><select value={settings.reminderHour} onChange={(event) => setSettings({ ...settings, reminderHour: Number(event.target.value) })}>{Array.from({ length: 24 }, (_, hour) => <option value={hour} key={hour}>{String(hour).padStart(2, "0")}:00</option>)}</select></label>
                 </div>
-                <label className="switch-row"><span><strong>自动提醒</strong><small>关闭后不会发送任何生日邮件</small></span><input type="checkbox" checked={settings.enabled} onChange={(event) => setSettings({ ...settings, enabled: event.target.checked })} /></label>
+                <label className="switch-row" htmlFor="settings-enabled"><span className="visually-hidden">自动提醒</span><span><strong>自动提醒</strong><small>关闭后不会发送任何生日邮件</small></span><input id="settings-enabled" type="checkbox" checked={settings.enabled} onChange={(event) => setSettings({ ...settings, enabled: event.target.checked })} /></label>
                 <div className="settings-actions"><button type="button" className="secondary-button" onClick={() => void testEmail()} disabled={testingEmail}>{testingEmail ? "正在发送…" : "发送测试邮件"}</button><button className="primary-button" disabled={saving}>{saving ? "保存中…" : "保存设置"}</button></div>
               </section>
 
@@ -470,12 +473,238 @@ function EmptyInline({ text, onAdd }: { text: string; onAdd?: () => void }) {
 }
 
 function PersonModal({ draft, setDraft, editing, saving, onClose, onSubmit }: { draft: PersonDraft; setDraft: (value: PersonDraft) => void; editing: boolean; saving: boolean; onClose: () => void; onSubmit: (event: FormEvent) => void }) {
-  const maxDay = draft.calendarType === "lunar" ? 30 : new Date(draft.birthYear ? Number(draft.birthYear) : 2024, draft.month, 0).getDate();
+  const maxDay = draft.calendarType === "lunar"
+    ? 30
+    : new Date(draft.birthYear ? Number(draft.birthYear) : 2024, draft.month, 0).getDate();
   const safeDay = Math.min(draft.day, maxDay);
-  if (safeDay !== draft.day) draft = { ...draft, day: safeDay };
-  const updateRelation = (relationship: string) => setDraft({ ...draft, relationship, reminderDays: ["家人", "伴侣", "好朋友"].includes(relationship) ? [7, 0] : [0] });
-  const toggleReminder = (value: number) => setDraft({ ...draft, reminderDays: draft.reminderDays.includes(value) ? draft.reminderDays.filter((day) => day !== value) : [...draft.reminderDays, value] });
-  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="person-modal-title"><header><div><p>{editing ? "EDIT PERSON" : "NEW PERSON"}</p><h2 id="person-modal-title">{editing ? "编辑生日资料" : "记下重要的人"}</h2></div><button type="button" onClick={onClose} aria-label="关闭">×</button></header><form onSubmit={onSubmit}><div className="form-scroll"><div className="field-row"><label className="field"><span>名字 *</span><input autoFocus maxLength={60} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="例如：林小满" required /></label><label className="field"><span>关系</span><select value={draft.relationship} onChange={(event) => updateRelation(event.target.value)}>{relationships.map((value) => <option key={value}>{value}</option>)}</select></label></div><div className="field"><span>生日使用</span><div className="segmented"><button type="button" className={draft.calendarType === "solar" ? "selected" : ""} onClick={() => setDraft({ ...draft, calendarType: "solar", isLeapMonth: false })}>公历 / 新历</button><button type="button" className={draft.calendarType === "lunar" ? "selected" : ""} onClick={() => setDraft({ ...draft, calendarType: "lunar" })}>农历</button></div></div><div className="date-fields"><label className="field year-field"><span>出生年份 <small>可不填</small></span><input type="number" min="1900" max="2100" value={draft.birthYear} onChange={(event) => setDraft({ ...draft, birthYear: event.target.value })} placeholder="例如 1996" /></label><label className="field"><span>{draft.calendarType === "lunar" ? "农历月份" : "月份"}</span><select value={draft.month} onChange={(event) => setDraft({ ...draft, month: Number(event.target.value) })}>{Array.from({ length: 12 }, (_, index) => <option value={index + 1} key={index}>{draft.calendarType === "lunar" ? monthNames[index] : `${index + 1} 月`}</option>)}</select></label><label className="field"><span>{draft.calendarType === "lunar" ? "农历日期" : "日期"}</span><select value={safeDay} onChange={(event) => setDraft({ ...draft, day: Number(event.target.value) })}>{Array.from({ length: maxDay }, (_, index) => <option value={index + 1} key={index}>{draft.calendarType === "lunar" ? lunarDayNames[index] : `${index + 1} 日`}</option>)}</select></label></div>{draft.calendarType === "lunar" && <div className="advanced-box"><label className="check-row"><input type="checkbox" checked={draft.isLeapMonth} onChange={(event) => setDraft({ ...draft, isLeapMonth: event.target.checked })} /><span><strong>出生在闰月</strong><small>例如“闰四月”，请勾选并选择四月</small></span></label>{draft.isLeapMonth && <label className="field"><span>没有同名闰月的年份</span><select value={draft.leapMonthPolicy} onChange={(event) => setDraft({ ...draft, leapMonthPolicy: event.target.value })}><option value="leap_if_exists_else_regular">改在普通同月过（推荐）</option><option value="regular_every_year">每年都在普通同月过</option><option value="same_leap_month_only">只在出现同名闰月时过</option></select></label>}<label className="field"><span>农历三十遇到小月</span><select value={draft.shortMonthPolicy} onChange={(event) => setDraft({ ...draft, shortMonthPolicy: event.target.value })}><option value="last_day">改在本月最后一天（推荐）</option><option value="next_month_first">改在下月初一</option><option value="skip_year">当年不提醒</option></select></label></div>}{draft.calendarType === "solar" && draft.month === 2 && draft.day === 29 && <label className="field advanced-box"><span>平年的 2 月 29 日生日</span><select value={draft.feb29Policy} onChange={(event) => setDraft({ ...draft, feb29Policy: event.target.value })}><option value="feb_28">2 月 28 日提醒（推荐）</option><option value="mar_01">3 月 1 日提醒</option><option value="leap_years_only">只在闰年提醒</option></select></label>}<fieldset className="reminder-picker"><legend>什么时候提醒我</legend><p>亲近关系默认提前一周和当天提醒，可以自由调整。</p><div>{reminderChoices.map((value) => <label className={draft.reminderDays.includes(value) ? "checked" : ""} key={value}><input type="checkbox" checked={draft.reminderDays.includes(value)} onChange={() => toggleReminder(value)} /><strong>{value === 0 ? "当天" : `${value} 天前`}</strong><small>{value === 0 ? "送上祝福" : value === 7 ? "准备礼物" : "提前留意"}</small></label>)}</div>{draft.reminderDays.length === 0 && <span className="validation-note">请至少选择一次提醒</span>}</fieldset><label className="field"><span>备注 <small>可不填</small></span><textarea maxLength={500} rows={3} value={draft.notes} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} placeholder="礼物灵感、喜好或其他想记住的事…" /></label><label className="switch-row"><span><strong>启用这个人的提醒</strong><small>关闭后保留资料，但不会发送邮件</small></span><input type="checkbox" checked={draft.active} onChange={(event) => setDraft({ ...draft, active: event.target.checked })} /></label></div><footer><button type="button" className="secondary-button" onClick={onClose}>取消</button><button type="submit" className="primary-button" disabled={saving || draft.reminderDays.length === 0}>{saving ? "保存中…" : editing ? "保存修改" : "记下来"}</button></footer></form></section></div>;
+  const normalizedDraft = safeDay === draft.day ? draft : { ...draft, day: safeDay };
+  const updateDraft = (values: Partial<PersonDraft>) => setDraft({ ...normalizedDraft, ...values });
+  const updateRelation = (relationship: string) => updateDraft({
+    relationship,
+    reminderDays: ["家人", "伴侣", "好朋友"].includes(relationship) ? [7, 0] : [0],
+  });
+  const toggleReminder = (value: number) => updateDraft({
+    reminderDays: normalizedDraft.reminderDays.includes(value)
+      ? normalizedDraft.reminderDays.filter((day) => day !== value)
+      : [...normalizedDraft.reminderDays, value],
+  });
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section className="modal" role="dialog" aria-modal="true" aria-labelledby="person-modal-title">
+        <header>
+          <div>
+            <p>{editing ? "EDIT PERSON" : "NEW PERSON"}</p>
+            <h2 id="person-modal-title">{editing ? "编辑生日资料" : "记下重要的人"}</h2>
+          </div>
+          <button type="button" onClick={onClose} aria-label="关闭">×</button>
+        </header>
+
+        <form onSubmit={onSubmit}>
+          <div className="form-scroll">
+            <div className="field-row">
+              <label className="field" htmlFor="person-name">
+                <span>名字 *</span>
+                <input
+                  id="person-name"
+                  maxLength={60}
+                  value={normalizedDraft.name}
+                  onChange={(event) => updateDraft({ name: event.target.value })}
+                  placeholder="例如：林小满"
+                  required
+                />
+              </label>
+              <label className="field" htmlFor="person-relationship">
+                <span>关系</span>
+                <select
+                  id="person-relationship"
+                  value={normalizedDraft.relationship}
+                  onChange={(event) => updateRelation(event.target.value)}
+                >
+                  {relationships.map((value) => <option key={value}>{value}</option>)}
+                </select>
+              </label>
+            </div>
+
+            <div className="field">
+              <span>生日使用</span>
+              <div className="segmented" role="group" aria-label="生日历法">
+                <button
+                  type="button"
+                  className={normalizedDraft.calendarType === "solar" ? "selected" : ""}
+                  aria-pressed={normalizedDraft.calendarType === "solar"}
+                  onClick={() => updateDraft({ calendarType: "solar", isLeapMonth: false })}
+                >
+                  公历 / 新历
+                </button>
+                <button
+                  type="button"
+                  className={normalizedDraft.calendarType === "lunar" ? "selected" : ""}
+                  aria-pressed={normalizedDraft.calendarType === "lunar"}
+                  onClick={() => updateDraft({ calendarType: "lunar" })}
+                >
+                  农历
+                </button>
+              </div>
+            </div>
+
+            <div className="date-fields">
+              <label className="field year-field" htmlFor="person-birth-year">
+                <span>出生年份 <small>可不填</small></span>
+                <input
+                  id="person-birth-year"
+                  type="number"
+                  min="1900"
+                  max="2100"
+                  value={normalizedDraft.birthYear}
+                  onChange={(event) => updateDraft({ birthYear: event.target.value })}
+                  placeholder="例如 1996"
+                />
+              </label>
+              <label className="field" htmlFor="person-birth-month">
+                <span>{normalizedDraft.calendarType === "lunar" ? "农历月份" : "月份"}</span>
+                <select
+                  id="person-birth-month"
+                  value={normalizedDraft.month}
+                  onChange={(event) => updateDraft({ month: Number(event.target.value) })}
+                >
+                  {Array.from({ length: 12 }, (_, index) => (
+                    <option value={index + 1} key={index}>
+                      {normalizedDraft.calendarType === "lunar" ? monthNames[index] : `${index + 1} 月`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field" htmlFor="person-birth-day">
+                <span>{normalizedDraft.calendarType === "lunar" ? "农历日期" : "日期"}</span>
+                <select
+                  id="person-birth-day"
+                  value={safeDay}
+                  onChange={(event) => updateDraft({ day: Number(event.target.value) })}
+                >
+                  {Array.from({ length: maxDay }, (_, index) => (
+                    <option value={index + 1} key={index}>
+                      {normalizedDraft.calendarType === "lunar" ? lunarDayNames[index] : `${index + 1} 日`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {normalizedDraft.calendarType === "lunar" && (
+              <div className="advanced-box">
+                <label className="check-row" htmlFor="person-leap-month">
+                  <span className="visually-hidden">出生在闰月</span>
+                  <input
+                    id="person-leap-month"
+                    type="checkbox"
+                    checked={normalizedDraft.isLeapMonth}
+                    onChange={(event) => updateDraft({ isLeapMonth: event.target.checked })}
+                  />
+                  <span><strong>出生在闰月</strong><small>例如“闰四月”，请勾选并选择四月</small></span>
+                </label>
+                {normalizedDraft.isLeapMonth && (
+                  <label className="field" htmlFor="person-leap-policy">
+                    <span>没有同名闰月的年份</span>
+                    <select
+                      id="person-leap-policy"
+                      value={normalizedDraft.leapMonthPolicy}
+                      onChange={(event) => updateDraft({ leapMonthPolicy: event.target.value })}
+                    >
+                      <option value="leap_if_exists_else_regular">改在普通同月过（推荐）</option>
+                      <option value="regular_every_year">每年都在普通同月过</option>
+                      <option value="same_leap_month_only">只在出现同名闰月时过</option>
+                    </select>
+                  </label>
+                )}
+                <label className="field" htmlFor="person-short-month-policy">
+                  <span>农历三十遇到小月</span>
+                  <select
+                    id="person-short-month-policy"
+                    value={normalizedDraft.shortMonthPolicy}
+                    onChange={(event) => updateDraft({ shortMonthPolicy: event.target.value })}
+                  >
+                    <option value="last_day">改在本月最后一天（推荐）</option>
+                    <option value="next_month_first">改在下月初一</option>
+                    <option value="skip_year">当年不提醒</option>
+                  </select>
+                </label>
+              </div>
+            )}
+
+            {normalizedDraft.calendarType === "solar" && normalizedDraft.month === 2 && safeDay === 29 && (
+              <label className="field advanced-box" htmlFor="person-feb29-policy">
+                <span>平年的 2 月 29 日生日</span>
+                <select
+                  id="person-feb29-policy"
+                  value={normalizedDraft.feb29Policy}
+                  onChange={(event) => updateDraft({ feb29Policy: event.target.value })}
+                >
+                  <option value="feb_28">2 月 28 日提醒（推荐）</option>
+                  <option value="mar_01">3 月 1 日提醒</option>
+                  <option value="leap_years_only">只在闰年提醒</option>
+                </select>
+              </label>
+            )}
+
+            <fieldset className="reminder-picker">
+              <legend>什么时候提醒我</legend>
+              <p>亲近关系默认提前一周和当天提醒，可以自由调整。</p>
+              <div>
+                {reminderChoices.map((value) => {
+                  const inputId = `person-reminder-${value}`;
+                  const selected = normalizedDraft.reminderDays.includes(value);
+                  return (
+                    <label className={selected ? "checked" : ""} htmlFor={inputId} key={value}>
+                      <input id={inputId} type="checkbox" checked={selected} onChange={() => toggleReminder(value)} />
+                      <strong>{value === 0 ? "当天" : `${value} 天前`}</strong>
+                      <small>{value === 0 ? "送上祝福" : value === 7 ? "准备礼物" : "提前留意"}</small>
+                    </label>
+                  );
+                })}
+              </div>
+              {normalizedDraft.reminderDays.length === 0 && <span className="validation-note">请至少选择一次提醒</span>}
+            </fieldset>
+
+            <label className="field" htmlFor="person-notes">
+              <span>备注 <small>可不填</small></span>
+              <textarea
+                id="person-notes"
+                maxLength={500}
+                rows={3}
+                value={normalizedDraft.notes}
+                onChange={(event) => updateDraft({ notes: event.target.value })}
+                placeholder="礼物灵感、喜好或其他想记住的事…"
+              />
+            </label>
+            <label className="switch-row" htmlFor="person-active">
+              <span className="visually-hidden">启用这个人的提醒</span>
+              <span><strong>启用这个人的提醒</strong><small>关闭后保留资料，但不会发送邮件</small></span>
+              <input
+                id="person-active"
+                type="checkbox"
+                checked={normalizedDraft.active}
+                onChange={(event) => updateDraft({ active: event.target.checked })}
+              />
+            </label>
+          </div>
+
+          <footer>
+            <button type="button" className="secondary-button" onClick={onClose}>取消</button>
+            <button type="submit" className="primary-button" disabled={saving || normalizedDraft.reminderDays.length === 0}>
+              {saving ? "保存中…" : editing ? "保存修改" : "记下来"}
+            </button>
+          </footer>
+        </form>
+      </section>
+    </div>
+  );
 }
 
 function ConfirmDialog({ person, busy, onCancel, onConfirm }: { person: Person; busy: boolean; onCancel: () => void; onConfirm: () => void }) {

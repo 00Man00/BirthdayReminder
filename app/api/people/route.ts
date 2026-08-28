@@ -1,4 +1,3 @@
-import { desc } from "drizzle-orm";
 import { requireChatGPTApiUser } from "@/app/chatgpt-auth";
 import { getDb } from "@/db";
 import { people } from "@/db/schema";
