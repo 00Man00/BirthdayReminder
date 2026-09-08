@@ -39,6 +39,8 @@
 
 在 GitHub Actions 中设置 `SITE_URL` 和同值的 `CRON_SECRET`。如果私有站点的登录门禁会拦截身份为空的调度请求，站点所有者还需要明确生成 SIWC bypass bearer token，并把它设置为 `SITES_BYPASS_TOKEN`。
 
+工作流会在上述任一 Secret 缺失时安全暂停并显示 Notice，而不是让每小时任务失败并反复发送失败通知。完成全部配置后，实际调用中的认证、网络、接口错误或提醒扫描内部失败仍会使工作流失败。
+
 绕过令牌拥有跳过登录门禁的能力，应视为高敏感凭据。它本身不替代接口的 `CRON_SECRET`。生成新令牌会立即使旧令牌失效，因此轮换后必须同步更新 GitHub Secret。
 
 在 GitHub 的 Actions 页面手动运行“念念生日提醒”。成功标准：
@@ -182,4 +184,3 @@ JSON 默认未加密，里面可能有真实姓名、关系、生日、备注和
 | 每月 | 导出 JSON、抽查下一次农历/公历生日、确认计划工作流未停用 |
 | 每季度 | 恢复演练、依赖升级与安全检查、复核站点访问权限 |
 | 人员或权限变化时 | 轮换 Resend Key、Cron secret、Sites bypass token，复核 GitHub/Sites 管理员 |
-

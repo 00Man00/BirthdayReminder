@@ -34,6 +34,11 @@ type UserSettings = {
   enabled: boolean;
 };
 
+type RuntimeReadiness = {
+  emailDeliveryConfigured: boolean;
+  reminderJobConfigured: boolean;
+};
+
 type PersonDraft = {
   name: string;
   relationship: string;
@@ -148,6 +153,10 @@ export function BirthdayApp() {
   const [view, setView] = useState<View>("overview");
   const [people, setPeople] = useState<Person[]>([]);
   const [settings, setSettings] = useState<UserSettings | null>(null);
+  const [runtime, setRuntime] = useState<RuntimeReadiness>({
+    emailDeliveryConfigured: false,
+    reminderJobConfigured: false,
+  });
   const [loading, setLoading] = useState(true);
   const [authenticated, setAuthenticated] = useState(true);
   const [error, setError] = useState("");
@@ -166,7 +175,12 @@ export function BirthdayApp() {
     setLoading(true);
     setError("");
     try {
-      const session = await requestJson<{ authenticated?: boolean; user?: Partial<UserSettings>; settings?: Partial<UserSettings> }>("/api/session");
+      const session = await requestJson<{
+        authenticated?: boolean;
+        user?: Partial<UserSettings>;
+        settings?: Partial<UserSettings>;
+        runtime?: Partial<RuntimeReadiness>;
+      }>("/api/session");
       if (session.authenticated === false) {
         setAuthenticated(false);
         return;
@@ -178,6 +192,11 @@ export function BirthdayApp() {
         timezone: String(source.timezone ?? "Asia/Shanghai"),
         reminderHour: Number(source.reminderHour ?? 9),
         enabled: source.enabled !== false,
+      });
+      setRuntime({
+        emailDeliveryConfigured:
+          session.runtime?.emailDeliveryConfigured === true,
+        reminderJobConfigured: session.runtime?.reminderJobConfigured === true,
       });
       const data = await requestJson<{ people?: Record<string, unknown>[] }>("/api/people");
       setPeople((data.people ?? []).map(normalizePerson).sort((a, b) => a.daysUntil - b.daysUntil));
@@ -320,6 +339,7 @@ export function BirthdayApp() {
   if (!authenticated) return <SignInScreen />;
 
   const name = settings?.displayName?.split(/[\s@]/)[0] || "你";
+  const reminderStatus = getReminderStatus(settings, runtime);
 
   return (
     <main className="app-shell">
@@ -356,8 +376,8 @@ export function BirthdayApp() {
             </section>
             <section className="reminder-strip">
               <span className="mail-icon">✉</span>
-              <div><strong>{settings?.enabled ? "自动邮件提醒正在守候" : "自动邮件提醒目前已暂停"}</strong><p>即使不打开念念，也会按你设置的时间自动检查并提醒。</p></div>
-              <button type="button" className="status" onClick={() => setView("settings")}><i className={settings?.enabled ? "on" : "off"}></i>{settings?.enabled ? `每天 ${String(settings.reminderHour).padStart(2, "0")}:00` : "去开启"}</button>
+              <div><strong>{reminderStatus.title}</strong><p>{reminderStatus.detail}</p></div>
+              <button type="button" className="status" onClick={() => setView("settings")}><i className={reminderStatus.ready ? "on" : "off"}></i>{reminderStatus.label}</button>
             </section>
           </>
         )}
@@ -403,13 +423,17 @@ export function BirthdayApp() {
             <form className="settings-grid" onSubmit={saveSettings}>
               <section className="settings-card">
                 <div className="settings-card-head"><span>✉</span><div><h2>邮件提醒</h2><p>发送到登录账号对应的邮箱</p></div></div>
+                <div className={`readiness-note ${reminderStatus.ready ? "ready" : "pending"}`} role="status">
+                  <span>{reminderStatus.ready ? "✓" : "!"}</span>
+                  <div><strong>{reminderStatus.title}</strong><p>{reminderStatus.detail}</p></div>
+                </div>
                 <label className="field"><span>接收邮箱</span><input value={settings.email} readOnly aria-readonly="true" /><small>由登录账号提供，避免他人误改提醒邮箱。</small></label>
                 <div className="field-row">
                   <label className="field"><span>所在时区</span><select value={settings.timezone} onChange={(event) => setSettings({ ...settings, timezone: event.target.value })}><option value="Asia/Shanghai">中国标准时间</option><option value="Asia/Hong_Kong">香港时间</option><option value="Asia/Taipei">台北时间</option><option value="Asia/Singapore">新加坡时间</option><option value="America/Los_Angeles">美国太平洋时间</option><option value="America/New_York">美国东部时间</option><option value="Europe/London">伦敦时间</option></select></label>
                   <label className="field"><span>提醒时间</span><select value={settings.reminderHour} onChange={(event) => setSettings({ ...settings, reminderHour: Number(event.target.value) })}>{Array.from({ length: 24 }, (_, hour) => <option value={hour} key={hour}>{String(hour).padStart(2, "0")}:00</option>)}</select></label>
                 </div>
                 <label className="switch-row" htmlFor="settings-enabled"><span className="visually-hidden">自动提醒</span><span><strong>自动提醒</strong><small>关闭后不会发送任何生日邮件</small></span><input id="settings-enabled" type="checkbox" checked={settings.enabled} onChange={(event) => setSettings({ ...settings, enabled: event.target.checked })} /></label>
-                <div className="settings-actions"><button type="button" className="secondary-button" onClick={() => void testEmail()} disabled={testingEmail}>{testingEmail ? "正在发送…" : "发送测试邮件"}</button><button className="primary-button" disabled={saving}>{saving ? "保存中…" : "保存设置"}</button></div>
+                <div className="settings-actions"><button type="button" className="secondary-button" onClick={() => void testEmail()} disabled={testingEmail || !runtime.emailDeliveryConfigured} title={runtime.emailDeliveryConfigured ? undefined : "邮件服务配置完成后才可发送测试邮件"}>{testingEmail ? "正在发送…" : "发送测试邮件"}</button><button className="primary-button" disabled={saving}>{saving ? "保存中…" : "保存设置"}</button></div>
               </section>
 
               <section className="settings-card">
@@ -432,6 +456,42 @@ export function BirthdayApp() {
       {toast && <div className="toast" role="status"><span>✓</span>{toast}</div>}
     </main>
   );
+}
+
+function getReminderStatus(
+  settings: UserSettings | null,
+  runtime: RuntimeReadiness,
+): { ready: boolean; title: string; detail: string; label: string } {
+  if (!settings?.enabled) {
+    return {
+      ready: false,
+      title: "自动邮件提醒目前已暂停",
+      detail: "联系人和提醒规则仍会保留，重新开启后才会发送生日邮件。",
+      label: "去开启",
+    };
+  }
+  if (!runtime.emailDeliveryConfigured) {
+    return {
+      ready: false,
+      title: "邮件服务尚未接通",
+      detail: "生日资料会正常保存；完成邮件服务配置后才会真正发信。",
+      label: "待配置",
+    };
+  }
+  if (!runtime.reminderJobConfigured) {
+    return {
+      ready: false,
+      title: "自动检查尚未完成安全配置",
+      detail: "邮件服务已就绪，还需要配置受保护的定时检查入口。",
+      label: "待配置",
+    };
+  }
+  return {
+    ready: true,
+    title: "自动邮件提醒已准备就绪",
+    detail: "站点会在安全的定时任务触发后，按你设置的日期和时间检查提醒。",
+    label: `每天 ${String(settings.reminderHour).padStart(2, "0")}:00`,
+  };
 }
 
 function NavButton({ active, icon, label, onClick }: { active: boolean; icon: string; label: string; onClick: () => void }) {

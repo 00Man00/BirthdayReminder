@@ -23,13 +23,30 @@ jobs:
       CRON_SECRET: ${{ secrets.CRON_SECRET }}
       SITES_BYPASS_TOKEN: ${{ secrets.SITES_BYPASS_TOKEN }}
     steps:
-      - name: Call reminder job
+      - name: Check scheduler configuration
+        id: configuration
         shell: bash
         run: |
           set -Eeuo pipefail
 
-          : "${SITE_URL:?Required GitHub Actions secret SITE_URL is missing}"
-          : "${CRON_SECRET:?Required GitHub Actions secret CRON_SECRET is missing}"
+          missing=()
+          [[ -n "${SITE_URL:-}" ]] || missing+=(SITE_URL)
+          [[ -n "${CRON_SECRET:-}" ]] || missing+=(CRON_SECRET)
+          [[ -n "${SITES_BYPASS_TOKEN:-}" ]] || missing+=(SITES_BYPASS_TOKEN)
+
+          if (( ${#missing[@]} > 0 )); then
+            printf '::notice::Birthday reminders are paused until these Actions secrets are configured: %s\n' "${missing[*]}"
+            echo "ready=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          echo "ready=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Call reminder job
+        if: steps.configuration.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
 
           case "${SITE_URL}" in
             https://*) ;;
@@ -45,11 +62,9 @@ jobs:
             --header "Content-Type: application/json"
           )
 
-          if [[ -n "${SITES_BYPASS_TOKEN:-}" ]]; then
-            headers+=(
-              --header "OAI-Sites-Authorization: Bearer ${SITES_BYPASS_TOKEN}"
-            )
-          fi
+          headers+=(
+            --header "OAI-Sites-Authorization: Bearer ${SITES_BYPASS_TOKEN}"
+          )
 
           response_file="$(mktemp)"
           error_file="$(mktemp)"
@@ -81,4 +96,15 @@ jobs:
             exit "${curl_status}"
           fi
 
-          printf 'Reminder endpoint completed with HTTP %s.\n' "${http_code}"
+          if ! jq -e '.ok == true and (.failed | type == "number")' "${response_file}" >/dev/null; then
+            echo "::error::Reminder endpoint returned an invalid response."
+            exit 1
+          fi
+
+          failed_count="$(jq -r '.failed' "${response_file}")"
+          if (( failed_count > 0 )); then
+            printf '::error::Reminder scan completed with %s internal failure(s).\n' "${failed_count}"
+            exit 1
+          fi
+
+          jq -r '"Reminder scan succeeded: users=\(.usersScanned), people=\(.peopleScanned), due=\(.remindersDue), sent=\(.sent), skipped=\(.skipped)."' "${response_file}"

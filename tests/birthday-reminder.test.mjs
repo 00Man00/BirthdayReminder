@@ -12,6 +12,7 @@ import {
   dueReminderDays,
   notificationIdempotencyKey,
 } from "../lib/reminder-logic.ts";
+import { reminderRuntimeReadiness } from "../lib/runtime-readiness.ts";
 
 const root = new URL("../", import.meta.url);
 
@@ -120,6 +121,49 @@ test("定时任务密钥使用恒定时间比较语义", () => {
   assert.equal(constantTimeEqual("生日提醒", "生日提酲"), false);
 });
 
+test("运行状态不会把未配置的邮件或短任务密钥误报为就绪", () => {
+  assert.deepEqual(reminderRuntimeReadiness({}, "production"), {
+    emailDeliveryConfigured: false,
+    reminderJobConfigured: false,
+  });
+  assert.deepEqual(
+    reminderRuntimeReadiness(
+      {
+        EMAIL_MODE: "resend",
+        RESEND_API_KEY: "secret",
+        RESEND_FROM_EMAIL: "念念 <birthday@example.com>",
+        CRON_SECRET: "short",
+      },
+      "production",
+    ),
+    { emailDeliveryConfigured: true, reminderJobConfigured: false },
+  );
+  assert.equal(
+    reminderRuntimeReadiness({ CRON_SECRET: "x".repeat(24) }, "production")
+      .reminderJobConfigured,
+    true,
+  );
+});
+
+test("console 邮件只在非生产环境被视为可用", () => {
+  assert.equal(
+    reminderRuntimeReadiness({ EMAIL_MODE: "console" }, "development")
+      .emailDeliveryConfigured,
+    true,
+  );
+  assert.equal(
+    reminderRuntimeReadiness(
+      {
+        EMAIL_MODE: "console",
+        RESEND_API_KEY: "secret",
+        RESEND_FROM_EMAIL: "念念 <birthday@example.com>",
+      },
+      "production",
+    ).emailDeliveryConfigured,
+    false,
+  );
+});
+
 test("邮件 HTML 会转义用户输入", () => {
   const message = buildBirthdayEmail({
     to: "owner@example.com",
@@ -145,4 +189,22 @@ test("生产页面元数据不含 starter 标记", async () => {
   const source = `${layout}\n${page}`;
   assert.match(source, /念念/);
   assert.doesNotMatch(source, /Starter Project|codex-preview|Building your site/i);
+});
+
+test("定时工作流在生产密钥未配置时安全暂停而不是反复失败", async () => {
+  const workflow = await readFile(
+    new URL(".github/workflows/reminders.yml", root),
+    "utf8",
+  );
+  assert.match(workflow, /missing\+=\(SITE_URL\)/);
+  assert.match(workflow, /missing\+=\(CRON_SECRET\)/);
+  assert.match(workflow, /missing\+=\(SITES_BYPASS_TOKEN\)/);
+  assert.match(workflow, /ready=false/);
+  assert.match(
+    workflow,
+    /if: steps\.configuration\.outputs\.ready == 'true'/,
+  );
+  assert.match(workflow, /failed_count/);
+  assert.match(workflow, /Reminder scan succeeded/);
+  assert.doesNotMatch(workflow, /Required GitHub Actions secret/);
 });

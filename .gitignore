@@ -1,5 +1,6 @@
 # Dependencies and package-manager state
 /node_modules/
+/.npm-cache/
 /.pnp/
 .pnp.*
 .yarn/*
@@ -66,4 +67,3 @@ Desktop.ini
 /.vscode/
 *.swp
 *.swo
-

@@ -91,6 +91,11 @@ Authorization: Bearer {CRON_SECRET}
 
 选择第 17 分钟是为了避开整点的 Actions 高峰。服务端按当前日期、提醒计划和发送记录决定是否真正发信，因此定时器可以安全地周期性触发。
 
+仓库缺少 `SITE_URL`、`CRON_SECRET` 或私有站点所需的
+`SITES_BYPASS_TOKEN` 时，定时任务会安全暂停并显示 Notice，不会每小时制造一次
+失败邮件。三个值都配置后才会调用提醒接口；此后的认证、网络、接口或提醒扫描
+内部错误仍会正常标记为失败，便于及时发现真实故障。
+
 在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 添加 Repository secrets：
 
 | Secret | 必填 | 说明 |
