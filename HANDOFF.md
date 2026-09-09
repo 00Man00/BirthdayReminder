@@ -1,7 +1,7 @@
 # BirthdayReminder / 念念 — AI 接手文档
 
-更新日期：2026-09-06
-工作目录：`D:\Keona_file\小工具`
+更新日期：2026-09-09
+工作目录：`E:\my_project\BirthdayReminder`
 目标仓库：`https://github.com/00Man00/BirthdayReminder.git`
 
 ## 1. 项目背景
@@ -108,7 +108,21 @@
 
 ## 4. 当前状态与已知问题
 
-这是一个“功能主体、本地验证和首次私有部署均已完成，真实邮件凭据与外部调度仍需配置”的版本。Sites 项目 ID 已写入 `.openai/hosting.json`，版本 1 已成功发布到仅所有者可访问的正式站点：<https://niannian-birthday-reminder-00man00.nhubao6n6.chatgpt.site>。
+这是一个“功能主体和本地验证已完成，正在迁移到新私有 Site，真实邮件凭据与外部调度仍需配置”的版本。旧 Site 曾成功发布，但当前账号已无法访问，不能再作为可用生产部署。
+
+### 4.0 旧 Site 失联与迁移记录
+
+- 旧正式地址：<https://niannian-birthday-reminder-00man00.nhubao6n6.chatgpt.site>。
+- 旧 Sites `project_id`：`appgprj_6a9143ef214881919ec3fb0dc6fd4678`。
+- 2026-09-09 使用当前账号复核旧 `project_id`，Sites 返回 `project_not_found`（HTTP 404）；网页端与 Codex 桌面端的 Sites 列表也均为空，旧网址不可访问。
+- 用户确认旧站没有需要恢复的生产联系人数据，并授权在复核失败后只创建一个新的 owner-only 私有 Site，继续使用现有应用源码和新的 D1 `DB` 绑定。
+- 不再对旧项目重试，不将旧 `project_id` 当作可恢复资源。新 Site 创建并发布后，应在本节下方补充新项目与部署状态，同时继续保留上述历史记录。
+
+### 4.0.1 新 Site 迁移状态
+
+- 新 Sites `project_id`：`appgprj_6aa0b2e889ec81918a8f9362ffee7d55`。
+- 新 Site 预期地址：<https://niannian-birthday-reminder-00man00-v2.man-leo-man-leo-man.chatgpt.site>。
+- 新项目已于 2026-09-09 创建，继续使用 D1 逻辑绑定 `DB`，R2 保持未启用；发布完成后应在此更新最终版本与部署状态。
 
 ### 4.1 已完成的验证
 
@@ -135,18 +149,18 @@
 ### 4.3 仍需外部配置或线上验证
 
 - 真实 Resend API Key 与已验证发件地址尚未提供，因此当前只能证明邮件逻辑正确，不能证明外网投递成功。
-- 当前 Sites 部署的环境变量修订号为 0，尚未设置 `EMAIL_MODE`、`RESEND_API_KEY`、`RESEND_FROM_EMAIL` 或 `CRON_SECRET`；生产任务接口会安全拒绝未配置的调度请求。
-- GitHub Actions Secrets 仍需设置 `SITE_URL`、`CRON_SECRET`；私有站点还需按用户明确授权生成并设置 `SITES_BYPASS_TOKEN`。
+- 新 Sites 项目的环境变量修订号为 1，已设置 `EMAIL_MODE=resend` 与 Secret `CRON_SECRET`；`RESEND_API_KEY` 和 `RESEND_FROM_EMAIL` 仍需由用户在 Sites 设置页亲自填写。
+- 已按用户明确授权为新私有 Site 生成 SIWC bypass token。GitHub Actions Secrets 仍需设置新 `SITE_URL`、同值 `CRON_SECRET` 与新 `SITES_BYPASS_TOKEN`；任何秘密值均未写入仓库或本文档。
 - 应使用真实 ChatGPT 账号打开正式站点，新增一条测试人物并验证 D1 持久化；配置 Resend 后再发送测试邮件并手动触发一次 GitHub Actions workflow。
 
-### 4.4 当前发布与仓库状态
+### 4.4 历史发布与当前仓库状态
 
-- Sites 版本：1。
-- 发布状态：`succeeded`。
-- 正式地址：<https://niannian-birthday-reminder-00man00.nhubao6n6.chatgpt.site>。
-- 访问范围：owner-only 私有站点。
-- 已发布源码提交：`b3cb01c34362184e5b444324bd288d8056bfb864`。
-- GitHub `main` 已包含上述提交；本 HANDOFF 更新完成后会产生一个新的纯文档提交。
+- 旧 Sites 版本：1（历史记录；项目现已不可访问）。
+- 旧发布状态：曾为 `succeeded`。
+- 旧正式地址：<https://niannian-birthday-reminder-00man00.nhubao6n6.chatgpt.site>（现不可访问）。
+- 旧访问范围：owner-only 私有站点。
+- 旧部署源码提交：`b3cb01c34362184e5b444324bd288d8056bfb864`。
+- 当前 GitHub `main` 提交为 `881cf7a52bf984005d1b0f951f3d933b5665e55e`；本次迁移会提交本文档与 `.openai/hosting.json` 中的新项目关联，再部署该准确提交。
 
 ### 4.5 分享卡片
 
