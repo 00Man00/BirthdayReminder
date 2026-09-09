@@ -153,6 +153,7 @@ export function BirthdayApp() {
   const [view, setView] = useState<View>("overview");
   const [people, setPeople] = useState<Person[]>([]);
   const [settings, setSettings] = useState<UserSettings | null>(null);
+  const [accountEmail, setAccountEmail] = useState("");
   const [runtime, setRuntime] = useState<RuntimeReadiness>({
     emailDeliveryConfigured: false,
     reminderJobConfigured: false,
@@ -185,7 +186,8 @@ export function BirthdayApp() {
         setAuthenticated(false);
         return;
       }
-      const source = { ...(session.user ?? {}), ...(session.settings ?? {}) };
+      const source = session.settings ?? {};
+      setAccountEmail(String(session.user?.email ?? ""));
       setSettings({
         email: String(source.email ?? ""),
         displayName: String(source.displayName ?? source.email ?? "你"),
@@ -356,7 +358,7 @@ export function BirthdayApp() {
         <div className="sidebar-note"><span>✦</span><p>今天也别忘了<br />关心重要的人</p></div>
         <button className="profile" type="button" onClick={() => setView("settings")} aria-label="打开账号设置">
           <span className="avatar">{name.slice(0, 1).toUpperCase()}</span>
-          <span><strong>{name}</strong><small>{settings?.email}</small></span><b>···</b>
+          <span><strong>{name}</strong><small>{accountEmail || settings?.email}</small></span><b>···</b>
         </button>
       </aside>
 
@@ -422,12 +424,12 @@ export function BirthdayApp() {
             <PageHeader eyebrow="SETTINGS" title="提醒与账号" subtitle="你的资料按账号独立保存，换一台设备登录也能继续使用。" />
             <form className="settings-grid" onSubmit={saveSettings}>
               <section className="settings-card">
-                <div className="settings-card-head"><span>✉</span><div><h2>邮件提醒</h2><p>发送到登录账号对应的邮箱</p></div></div>
+                <div className="settings-card-head"><span>✉</span><div><h2>邮件提醒</h2><p>发送到你设置的接收邮箱</p></div></div>
                 <div className={`readiness-note ${reminderStatus.ready ? "ready" : "pending"}`} role="status">
                   <span>{reminderStatus.ready ? "✓" : "!"}</span>
                   <div><strong>{reminderStatus.title}</strong><p>{reminderStatus.detail}</p></div>
                 </div>
-                <label className="field"><span>接收邮箱</span><input value={settings.email} readOnly aria-readonly="true" /><small>由登录账号提供，避免他人误改提醒邮箱。</small></label>
+                <label className="field"><span>接收邮箱</span><input type="email" required maxLength={254} autoComplete="email" value={settings.email} onChange={(event) => setSettings({ ...settings, email: event.target.value })} /><small>用于接收生日邮件，可以与 ChatGPT 登录邮箱不同。</small></label>
                 <div className="field-row">
                   <label className="field"><span>所在时区</span><select value={settings.timezone} onChange={(event) => setSettings({ ...settings, timezone: event.target.value })}><option value="Asia/Shanghai">中国标准时间</option><option value="Asia/Hong_Kong">香港时间</option><option value="Asia/Taipei">台北时间</option><option value="Asia/Singapore">新加坡时间</option><option value="America/Los_Angeles">美国太平洋时间</option><option value="America/New_York">美国东部时间</option><option value="Europe/London">伦敦时间</option></select></label>
                   <label className="field"><span>提醒时间</span><select value={settings.reminderHour} onChange={(event) => setSettings({ ...settings, reminderHour: Number(event.target.value) })}>{Array.from({ length: 24 }, (_, hour) => <option value={hour} key={hour}>{String(hour).padStart(2, "0")}:00</option>)}</select></label>
@@ -444,7 +446,7 @@ export function BirthdayApp() {
               </section>
 
               <section className="settings-card account-card">
-                <div className={`large-avatar ${toneFor(name)}`}>{name.slice(0, 1).toUpperCase()}</div><div><h2>{settings.displayName}</h2><p>{settings.email}</p><span>通过 ChatGPT 安全登录</span></div><a className="text-button" href="/signout-with-chatgpt?return_to=/">退出登录</a>
+                <div className={`large-avatar ${toneFor(name)}`}>{name.slice(0, 1).toUpperCase()}</div><div><h2>{settings.displayName}</h2><p>{accountEmail || settings.email}</p><span>通过 ChatGPT 安全登录</span></div><a className="text-button" href="/signout-with-chatgpt?return_to=/">退出登录</a>
               </section>
             </form>
           </>

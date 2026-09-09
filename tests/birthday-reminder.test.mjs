@@ -13,6 +13,7 @@ import {
   notificationIdempotencyKey,
 } from "../lib/reminder-logic.ts";
 import { reminderRuntimeReadiness } from "../lib/runtime-readiness.ts";
+import { normalizeNotificationEmail } from "../lib/notification-email.ts";
 
 const root = new URL("../", import.meta.url);
 
@@ -162,6 +163,16 @@ test("console 邮件只在非生产环境被视为可用", () => {
     ).emailDeliveryConfigured,
     false,
   );
+});
+
+test("接收邮箱会规范化并拒绝无效输入", () => {
+  assert.equal(
+    normalizeNotificationEmail(" 973085947@QQ.COM "),
+    "973085947@qq.com",
+  );
+  assert.equal(normalizeNotificationEmail("not-an-email"), null);
+  assert.equal(normalizeNotificationEmail("a@b"), null);
+  assert.equal(normalizeNotificationEmail(123), null);
 });
 
 test("邮件 HTML 会转义用户输入", () => {

@@ -4,6 +4,7 @@ import { ensureDatabase, getDb } from "@/db";
 import { userSettings, type UserSettingsRow } from "@/db/schema";
 import { ApiError } from "@/lib/http";
 import { isValidTimezone } from "@/lib/birthday";
+import { normalizeNotificationEmail } from "@/lib/notification-email";
 
 export type SettingsApi = {
   email: string;
@@ -33,9 +34,8 @@ export async function ensureUserSettings(
       createdAt: now,
       updatedAt: now,
     })
-    .onConflictDoUpdate({
+    .onConflictDoNothing({
       target: userSettings.userId,
-      set: { email: user.email, updatedAt: now },
     });
 
   const [row] = await db
@@ -81,6 +81,7 @@ export async function updateUserSettings(
 export function validateUserSettingsPayload(
   payload: Record<string, unknown>,
 ): Partial<{
+    email: string;
     displayName: string;
     timezone: string;
     reminderHour: number;
@@ -88,6 +89,7 @@ export function validateUserSettingsPayload(
     updatedAt: string;
   }> {
   const updates: Partial<{
+    email: string;
     displayName: string;
     timezone: string;
     reminderHour: number;
@@ -95,6 +97,15 @@ export function validateUserSettingsPayload(
     updatedAt: string;
   }> = {};
   const errors: string[] = [];
+
+  if (Object.hasOwn(payload, "email")) {
+    const email = normalizeNotificationEmail(payload.email);
+    if (!email) {
+      errors.push("接收邮箱格式无效");
+    } else {
+      updates.email = email;
+    }
+  }
 
   if (Object.hasOwn(payload, "displayName")) {
     if (typeof payload.displayName !== "string") {

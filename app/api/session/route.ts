@@ -13,8 +13,8 @@ export async function GET(request: Request): Promise<Response> {
     return noStoreJson({
       authenticated: true,
       user: {
-        displayName: settings.displayName,
-        email: settings.email,
+        displayName: user.displayName,
+        email: user.email,
       },
       settings: serializeSettings(settings),
       runtime: reminderRuntimeReadiness(getRuntimeEnv()),
