@@ -233,4 +233,3 @@ npx wrangler d1 migrations apply DB --local --persist-to .wrangler/state --confi
 ```
 
 完成标准是：静态检查和测试通过、本地链路验证通过、部署成功，并且清楚区分“代码已支持邮件”和“真实邮件凭据已配置”。
-
