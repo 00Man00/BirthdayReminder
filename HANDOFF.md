@@ -1,6 +1,6 @@
 # BirthdayReminder / 念念 — AI 接手文档
 
-更新日期：2026-09-09
+更新日期：2026-09-10
 工作目录：`E:\my_project\BirthdayReminder`
 目标仓库：`https://github.com/00Man00/BirthdayReminder.git`
 
@@ -108,7 +108,7 @@
 
 ## 4. 当前状态与已知问题
 
-这是一个“功能主体和本地验证已完成，正在迁移到新私有 Site，真实邮件凭据与外部调度仍需配置”的版本。旧 Site 曾成功发布，但当前账号已无法访问，不能再作为可用生产部署。
+这是一个“迁移、私有部署、真实邮件和外部调度均已接通”的版本。旧 Site 曾成功发布，但当前账号已无法访问，不能再作为可用生产部署；生产使用下方记录的新私有 Site。
 
 ### 4.0 旧 Site 失联与迁移记录
 
@@ -116,24 +116,31 @@
 - 旧 Sites `project_id`：`appgprj_6a9143ef214881919ec3fb0dc6fd4678`。
 - 2026-09-09 使用当前账号复核旧 `project_id`，Sites 返回 `project_not_found`（HTTP 404）；网页端与 Codex 桌面端的 Sites 列表也均为空，旧网址不可访问。
 - 用户确认旧站没有需要恢复的生产联系人数据，并授权在复核失败后只创建一个新的 owner-only 私有 Site，继续使用现有应用源码和新的 D1 `DB` 绑定。
-- 不再对旧项目重试，不将旧 `project_id` 当作可恢复资源。新 Site 创建并发布后，应在本节下方补充新项目与部署状态，同时继续保留上述历史记录。
+- 不再对旧项目重试，不将旧 `project_id` 当作可恢复资源。旧网址和旧项目 ID 仅作为迁移历史保留。
 
 ### 4.0.1 新 Site 迁移状态
 
 - 新 Sites `project_id`：`appgprj_6aa0b2e889ec81918a8f9362ffee7d55`。
-- 新 Site 预期地址：<https://niannian-birthday-reminder-00man00-v2.man-leo-man-leo-man.chatgpt.site>。
-- 新项目已于 2026-09-09 创建，继续使用 D1 逻辑绑定 `DB`，R2 保持未启用；发布完成后应在此更新最终版本与部署状态。
+- 新 Site 正式地址：<https://niannian-birthday-reminder-00man00-v2.man-leo-man-leo-man.chatgpt.site>。
+- 新项目已于 2026-09-09 创建，继续使用 D1 逻辑绑定 `DB`，R2 保持未启用。
+- 2026-09-10 Sites 版本 2 已成功发布，运行时环境修订号为 6。
+- 访问范围保持 `custom` owner-only：仅当前所有者账号可访问，无共享用户、外部访客或群组。
 
 ### 4.1 已完成的验证
 
 - `npx tsc --noEmit` 已通过。
 - `npm run lint` 已通过，无错误或警告。
-- `npm test` 已通过；现有 10 项核心测试覆盖公历跨年、2 月 29 日三种策略、2020 闰四月、2023 闰二月、农历小月三种策略、提前 7 天跨年、提醒幂等键、恒定时间密钥比较、邮件 HTML 转义与生产元数据。
+- `npm test` 已通过；现有 14 项核心测试覆盖公历跨年、2 月 29 日三种策略、2020 闰四月、2023 闰二月、农历小月三种策略、提前 7 天跨年、提醒幂等键、恒定时间密钥比较、邮件 HTML 转义、生产元数据与提醒收件邮箱校验。
 - `npm test` 内含的 `npm run build` 已通过，所有页面和 API 路由均产出 Cloudflare Worker 兼容构建。
 - 本地页面返回 HTTP 200。
 - 本地 D1 真实链路已验证：session → 创建公历/农历人物 → 编辑 → 导出 → 导入 → 未授权任务返回 401 → console 邮件 → 重复执行不重复发送 → 精确清理测试数据。
 - 端到端验证结束后，本地联系人恢复为 0；临时人物均按创建时返回的 UUID 删除。
 - Drizzle 首个迁移保存在 `drizzle/0000_tiny_monster_badoon.sql`。
+- 已使用真实 ChatGPT 账号登录生产站点；测试联系人刷新后仍存在，证明生产 D1 持久化正常。
+- 提醒收件邮箱可与 ChatGPT 登录邮箱分开配置，当前生产设置已保存用户指定的收件邮箱并通过刷新验证。
+- `POST /api/test-email` 返回 HTTP 200，Resend 已接受真实测试邮件。
+- GitHub Actions #77 首次手动扫描结果为 `due=1, sent=1, skipped=0`；#78 在数分钟内再次扫描为 `due=1, sent=0, skipped=1`，证明去重有效。
+- SIWC bypass token 安全轮换并更新 GitHub Secret 后，Actions #80 再次成功，结果仍为 `due=1, sent=0, skipped=1`。
 
 ### 4.2 本轮修复
 
@@ -144,14 +151,16 @@
 - 已生成并接入 `public/og.png` 品牌分享卡，Open Graph 与 X 元数据均引用该资源。
 - 首页和设置页现在根据服务端返回的粗粒度运行状态显示“邮件服务待配置”“定时任务待配置”或“已就绪”，不会再在生产环境尚未接通邮件时误报“正在守候”；响应不会暴露任何密钥值。
 - GitHub Actions 缺少 `SITE_URL`、`CRON_SECRET` 或私有站点的 `SITES_BYPASS_TOKEN` 时会安全暂停并成功结束，不再每小时制造一封 FAIL 通知；配置齐全后，真实网络、认证、接口或扫描失败仍会被正确标记为失败。
-- 新增运行状态与工作流回归测试，当前共 13 项逻辑/安全测试。
+- 此前新增运行状态与工作流回归测试，当时共 13 项逻辑/安全测试。
+- 提醒收件邮箱不再被每次登录时的 ChatGPT 账号邮箱覆盖；`user_settings.email` 现在由用户独立维护并保存在 D1。
+- 登录身份邮箱与提醒收件邮箱已在 `/api/session` 和前端状态中明确分离，同时补充邮箱规范化与校验测试；当前共 14 项逻辑/安全测试。
 
-### 4.3 仍需外部配置或线上验证
+### 4.3 仍需用户确认或清理
 
-- 真实 Resend API Key 与已验证发件地址尚未提供，因此当前只能证明邮件逻辑正确，不能证明外网投递成功。
-- 新 Sites 项目的环境变量修订号为 1，已设置 `EMAIL_MODE=resend` 与 Secret `CRON_SECRET`；`RESEND_API_KEY` 和 `RESEND_FROM_EMAIL` 仍需由用户在 Sites 设置页亲自填写。
-- 已按用户明确授权为新私有 Site 生成 SIWC bypass token。GitHub Actions Secrets 仍需设置新 `SITE_URL`、同值 `CRON_SECRET` 与新 `SITES_BYPASS_TOKEN`；任何秘密值均未写入仓库或本文档。
-- 应使用真实 ChatGPT 账号打开正式站点，新增一条测试人物并验证 D1 持久化；配置 Resend 后再发送测试邮件并手动触发一次 GitHub Actions workflow。
+- Sites 已配置 `EMAIL_MODE=resend`、Secret `RESEND_API_KEY`、`RESEND_FROM_EMAIL` 与 Secret `CRON_SECRET`；GitHub Actions 已配置 `SITE_URL`、同值 `CRON_SECRET` 与当前 `SITES_BYPASS_TOKEN`。任何秘密值均未写入仓库或本文档。
+- Resend 已接受测试邮件，仍需用户从收件箱确认邮件实际送达（必要时检查垃圾邮件）。
+- 生产 D1 中暂留一条名为“部署验收测试”的测试联系人，用于完成发送与去重验收；获得删除确认后应将其删除。
+- Actions #79 曾在 bypass token 安全轮换窗口内因旧令牌返回 HTTP 401；GitHub Secret 随后已更新，#80 已验证恢复成功。后续定时运行不应再因缺少或不匹配配置反复失败。
 
 ### 4.4 历史发布与当前仓库状态
 
@@ -160,7 +169,7 @@
 - 旧正式地址：<https://niannian-birthday-reminder-00man00.nhubao6n6.chatgpt.site>（现不可访问）。
 - 旧访问范围：owner-only 私有站点。
 - 旧部署源码提交：`b3cb01c34362184e5b444324bd288d8056bfb864`。
-- 当前 GitHub `main` 提交为 `881cf7a52bf984005d1b0f951f3d933b5665e55e`；本次迁移会提交本文档与 `.openai/hosting.json` 中的新项目关联，再部署该准确提交。
+- 已发布的应用源码提交为 `e0a59022f1610a630f404121221b9f5233b1f04e`（`Allow configurable reminder recipient email`）；最终交接文档提交后应再次发布该准确 `main` 提交。
 
 ### 4.5 分享卡片
 
@@ -180,27 +189,11 @@ Sites 规范要求的品牌分享卡已经生成并保存为 `public/og.png`，�
 
 ## 5. 下一位 AI 建议按此顺序继续
 
-### 阶段 A：真实邮件与 Sites 环境
-
-1. 让用户在 Resend 中提供/授权一个项目专用 API Key，并确认 `RESEND_FROM_EMAIL` 所属域名已验证。
-2. 生成至少 32 个随机字节的 `CRON_SECRET`，同时设置到 Sites Secret 与 GitHub Actions Secret；不要写入仓库。
-3. 若站点保持私有，只有在用户明确要求后才能生成 SIWC bypass token，并保存为 GitHub Secret `SITES_BYPASS_TOKEN`。
-4. 每次环境变量变更后保存并重新部署一个 Site 版本。
-
-### 阶段 B：Sites 复核与环境变量更新
-
 1. 复用 `.openai/hosting.json` 中已有的 `project_id`，不要再次调用 `create_site`。
-2. 先登录现有正式站点，验证账号跳转和新增联系人能写入生产 D1。
-3. 获得用户提供/授权的 Resend 配置后，设置 Sites 运行时变量；不得把密钥写入仓库。
-4. 环境变量更新不会自动作用于旧部署，需要重新保存并部署一个 Site 版本。
-5. 后续源码改动仍须先完成 `npm run lint`、`npx tsc --noEmit`、`npm test`，再提交、打包和部署。
-
-### 阶段 C：GitHub 调度配置
-
-1. 仓库 Actions Secrets 设置 `SITE_URL` 和 `CRON_SECRET`。
-2. 私有 Site 的 bypass token 只能在用户明确要求后生成。
-3. 手动运行一次 workflow，再依赖每小时 schedule。
-4. 用户需要自行提供/授权 Resend 凭据，才能实际向真实邮箱发信。
+2. 先确认用户是否收到测试邮件；不要要求用户在聊天中粘贴任何 API Key 或 Secret。
+3. 获得用户删除确认后，仅删除生产 D1 中名为“部署验收测试”的测试联系人。
+4. 检查删除后的联系人列表为空，并保持用户已保存的收件邮箱设置。
+5. 后续源码改动仍须先完成 `npm run lint`、`npx tsc --noEmit --incremental false`、`npm test`，再提交、推送、打包和部署准确提交。
 
 ## 6. 安全边界
 
@@ -240,3 +233,4 @@ npx wrangler d1 migrations apply DB --local --persist-to .wrangler/state --confi
 ```
 
 完成标准是：静态检查和测试通过、本地链路验证通过、部署成功，并且清楚区分“代码已支持邮件”和“真实邮件凭据已配置”。
+
