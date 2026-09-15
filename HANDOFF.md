@@ -123,7 +123,7 @@
 - 新 Sites `project_id`：`appgprj_6aa0b2e889ec81918a8f9362ffee7d55`。
 - 新 Site 正式地址：<https://niannian-birthday-reminder-00man00-v2.man-leo-man-leo-man.chatgpt.site>。
 - 新项目已于 2026-09-09 创建，继续使用 D1 逻辑绑定 `DB`，R2 保持未启用。
-- 2026-09-10 Sites 版本 2 和版本 3 均已成功发布，运行时环境修订号为 6。后续源码更改须在验证、推送准确的 `main` 提交后再发布为新的私有生产版本。
+- 2026-09-15 Sites 版本 4 已成功发布，运行时环境修订号为 6；应用源码提交为 `10f155545e8ec22a416e1acf3a03de5f0b54349a`。后续源码更改仍须在验证、推送准确的 `main` 提交后再发布为新的私有生产版本。
 - 访问范围保持 `custom` owner-only：仅当前所有者账号可访问，无共享用户、外部访客或群组。
 
 ### 4.1 已完成的验证
@@ -173,7 +173,7 @@
 - 旧正式地址：<https://niannian-birthday-reminder-00man00.nhubao6n6.chatgpt.site>（现不可访问）。
 - 旧访问范围：owner-only 私有站点。
 - 旧部署源码提交：`b3cb01c34362184e5b444324bd288d8056bfb864`。
-- 功能源码基线提交为 `e0a59022f1610a630f404121221b9f5233b1f04e`（`Allow configurable reminder recipient email`）；后续验收记录提交均为文档变更，最终生产部署必须与当前 GitHub `main` 的准确完整 SHA 一致。
+- 当前已发布功能源码提交为 `10f155545e8ec22a416e1acf3a03de5f0b54349a`（`Improve reminder reliability and harden APIs`）；后续验收记录提交若仅为文档变更，也必须让生产部署与 GitHub `main` 的准确完整 SHA 一致。
 
 ### 4.5 分享卡片
 
