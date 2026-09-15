@@ -1,4 +1,5 @@
 import { requireChatGPTApiUser } from "@/app/chatgpt-auth";
+import { csvCell } from "@/lib/csv";
 import { routeErrorResponse } from "@/lib/http";
 import { listOwnedPeople, parseStoredReminderDays } from "@/lib/people";
 import { ensureUserSettings, serializeSettings } from "@/lib/users";
@@ -89,10 +90,6 @@ function csvResponse(people: Array<Record<string, unknown>>): Response {
       "Content-Disposition": `attachment; filename="birthday-reminder-${dateStamp()}.csv"`,
     },
   });
-}
-
-function csvCell(value: string): string {
-  return `"${value.replaceAll('"', '""')}"`;
 }
 
 function dateStamp(): string {

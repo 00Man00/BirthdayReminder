@@ -1,6 +1,6 @@
 # BirthdayReminder / 念念 — AI 接手文档
 
-更新日期：2026-09-10
+更新日期：2026-09-15
 工作目录：`E:\my_project\BirthdayReminder`
 目标仓库：`https://github.com/00Man00/BirthdayReminder.git`
 
@@ -93,7 +93,7 @@
 - 按用户时区计算本地日期。
 - 提前提醒和当天提醒分别使用独立唯一键，不会互相覆盖。
 - `notification_log` 与 Resend `Idempotency-Key` 共同降低重复发送风险。
-- 计划任务延迟到提醒小时以后仍可补发；成功记录不会重复发送，失败最多重试 3 次。
+- 计划任务延迟到提醒小时以后仍可发送；漏跑一天可在次日补发并修正邮件文案，超过一天不自动追补。成功记录不会重复发送，失败最多重试 3 次。
 
 ### 3.4 交付与运维资料
 
@@ -123,24 +123,25 @@
 - 新 Sites `project_id`：`appgprj_6aa0b2e889ec81918a8f9362ffee7d55`。
 - 新 Site 正式地址：<https://niannian-birthday-reminder-00man00-v2.man-leo-man-leo-man.chatgpt.site>。
 - 新项目已于 2026-09-09 创建，继续使用 D1 逻辑绑定 `DB`，R2 保持未启用。
-- 2026-09-10 Sites 版本 2 已成功发布，运行时环境修订号为 6。
+- 2026-09-10 Sites 版本 2 和版本 3 均已成功发布，运行时环境修订号为 6。后续源码更改须在验证、推送准确的 `main` 提交后再发布为新的私有生产版本。
 - 访问范围保持 `custom` owner-only：仅当前所有者账号可访问，无共享用户、外部访客或群组。
 
 ### 4.1 已完成的验证
 
 - `npx tsc --noEmit` 已通过。
 - `npm run lint` 已通过，无错误或警告。
-- `npm test` 已通过；现有 14 项核心测试覆盖公历跨年、2 月 29 日三种策略、2020 闰四月、2023 闰二月、农历小月三种策略、提前 7 天跨年、提醒幂等键、恒定时间密钥比较、邮件 HTML 转义、生产元数据与提醒收件邮箱校验。
+- `npm test` 已通过；现有 17 项核心测试覆盖公历跨年、2 月 29 日三种策略、2020 闰四月、2023 闰二月、农历小月三种策略、提前 7 天跨年、一天内漏跑补发、提醒幂等键、恒定时间密钥比较、邮件 HTML 转义、CSV 公式防护、生产元数据与提醒收件邮箱校验。
 - `npm test` 内含的 `npm run build` 已通过，所有页面和 API 路由均产出 Cloudflare Worker 兼容构建。
 - 本地页面返回 HTTP 200。
 - 本地 D1 真实链路已验证：session → 创建公历/农历人物 → 编辑 → 导出 → 导入 → 未授权任务返回 401 → console 邮件 → 重复执行不重复发送 → 精确清理测试数据。
 - 端到端验证结束后，本地联系人恢复为 0；临时人物均按创建时返回的 UUID 删除。
 - Drizzle 首个迁移保存在 `drizzle/0000_tiny_monster_badoon.sql`。
-- 已使用真实 ChatGPT 账号登录生产站点；测试联系人刷新后仍存在，证明生产 D1 持久化正常。
-- 提醒收件邮箱可与 ChatGPT 登录邮箱分开配置，当前生产设置已保存用户指定的收件邮箱并通过刷新验证。
-- `POST /api/test-email` 返回 HTTP 200，Resend 已接受真实测试邮件。
+- 已使用真实 ChatGPT 账号登录生产站点；测试联系人刷新后仍存在，证明生产 D1 持久化正常；验收完成并获得用户确认后已删除该测试联系人，再次刷新仍为 0。
+- 提醒收件邮箱可与 ChatGPT 登录邮箱分开配置，当前生产设置已保存用户指定的 QQ 收件邮箱，并在重新加载后仍显示该值。
+- `POST /api/test-email` 返回 HTTP 200，Resend 已接受真实测试邮件；用户确认 2026-09-10 上午的提醒邮件已实际送达。
 - GitHub Actions #77 首次手动扫描结果为 `due=1, sent=1, skipped=0`；#78 在数分钟内再次扫描为 `due=1, sent=0, skipped=1`，证明去重有效。
 - SIWC bypass token 安全轮换并更新 GitHub Secret 后，Actions #80 再次成功，结果仍为 `due=1, sent=0, skipped=1`。
+- 后续计划运行 Actions #81 成功，结果为 `due=1, sent=0, skipped=1`；超过一小时仍未重复发送，定时调度与去重均通过线上验收。
 
 ### 4.2 本轮修复
 
@@ -153,14 +154,17 @@
 - GitHub Actions 缺少 `SITE_URL`、`CRON_SECRET` 或私有站点的 `SITES_BYPASS_TOKEN` 时会安全暂停并成功结束，不再每小时制造一封 FAIL 通知；配置齐全后，真实网络、认证、接口或扫描失败仍会被正确标记为失败。
 - 此前新增运行状态与工作流回归测试，当时共 13 项逻辑/安全测试。
 - 提醒收件邮箱不再被每次登录时的 ChatGPT 账号邮箱覆盖；`user_settings.email` 现在由用户独立维护并保存在 D1。
-- 登录身份邮箱与提醒收件邮箱已在 `/api/session` 和前端状态中明确分离，同时补充邮箱规范化与校验测试；当前共 14 项逻辑/安全测试。
+- 登录身份邮箱与提醒收件邮箱已在 `/api/session` 和前端状态中明确分离，同时补充邮箱规范化与校验测试；当时共 14 项逻辑/安全测试。
+- 2026-09-14 安全与准点性改进：北京时间 09 点增加检查机会，前一天漏跑的节点可补发；邮件不再把延迟提醒误写成“今天/还有 7 天”。设置页明确说明开始时间并非到达保证。导入与任务请求增加体积限制，CSV 导出防止公式执行，任务模拟开关仅在明确的开发环境启用；测试邮件按账号限制为每分钟一次。
+- 已升级 React RSC、Vinext、Vite、Cloudflare 插件与 Wrangler 至兼容的安全版本；生产依赖审计为 0 项已知告警。完整开发依赖审计仍有 4 项中危告警，来自 `drizzle-kit` 的旧版 `esbuild` 链，未强制降级破坏迁移工具。
 
-### 4.3 仍需用户确认或清理
+### 4.3 最终线上验收状态
 
 - Sites 已配置 `EMAIL_MODE=resend`、Secret `RESEND_API_KEY`、`RESEND_FROM_EMAIL` 与 Secret `CRON_SECRET`；GitHub Actions 已配置 `SITE_URL`、同值 `CRON_SECRET` 与当前 `SITES_BYPASS_TOKEN`。任何秘密值均未写入仓库或本文档。
-- Resend 已接受测试邮件，仍需用户从收件箱确认邮件实际送达（必要时检查垃圾邮件）。
-- 生产 D1 中暂留一条名为“部署验收测试”的测试联系人，用于完成发送与去重验收；获得删除确认后应将其删除。
-- Actions #79 曾在 bypass token 安全轮换窗口内因旧令牌返回 HTTP 401；GitHub Secret 随后已更新，#80 已验证恢复成功。后续定时运行不应再因缺少或不匹配配置反复失败。
+- Resend 已完成真实投递；用户确认收件箱收到上午首次提醒。晚间没有重复邮件是去重逻辑按预期工作的结果。
+- 生产 D1 中早期的“部署验收测试”联系人已在用户确认后删除，当时刷新后的联系人列表为 0；用户后续自行添加了新的测试联系人，不得假定当前列表仍为空或擅自删除。
+- Actions #79 曾在 bypass token 安全轮换窗口内因旧令牌返回 HTTP 401；GitHub Secret 随后已更新，#80 手动运行和 #81 后续计划运行均已成功。
+- 新 Site 保持 owner-only 私有访问，GitHub 仓库保持 private；历史部署配置已接通。用户后续新增的联系人应当保留。
 
 ### 4.4 历史发布与当前仓库状态
 
@@ -169,7 +173,7 @@
 - 旧正式地址：<https://niannian-birthday-reminder-00man00.nhubao6n6.chatgpt.site>（现不可访问）。
 - 旧访问范围：owner-only 私有站点。
 - 旧部署源码提交：`b3cb01c34362184e5b444324bd288d8056bfb864`。
-- 已发布的应用源码提交为 `e0a59022f1610a630f404121221b9f5233b1f04e`（`Allow configurable reminder recipient email`）；最终交接文档提交后应再次发布该准确 `main` 提交。
+- 功能源码基线提交为 `e0a59022f1610a630f404121221b9f5233b1f04e`（`Allow configurable reminder recipient email`）；后续验收记录提交均为文档变更，最终生产部署必须与当前 GitHub `main` 的准确完整 SHA 一致。
 
 ### 4.5 分享卡片
 
@@ -185,15 +189,18 @@ Sites 规范要求的品牌分享卡已经生成并保存为 `public/og.png`，�
 - GitHub Actions 的 `SITE_URL` 与同一个 `CRON_SECRET`。
 - 私有 Sites 还需要用户明确要求生成 SIWC bypass token，再保存为 GitHub Secret `SITES_BYPASS_TOKEN`。
 
+当前 `onboarding@resend.dev` 仅适合给 Resend 账号绑定邮箱发送测试邮件；其他收件人需要用户自行验证可控制的发信域名，不能把现有单邮箱测试宣称为多用户邮件可用。
+
 不要把这些值写入仓库。
 
 ## 5. 下一位 AI 建议按此顺序继续
 
 1. 复用 `.openai/hosting.json` 中已有的 `project_id`，不要再次调用 `create_site`。
-2. 先确认用户是否收到测试邮件；不要要求用户在聊天中粘贴任何 API Key 或 Secret。
-3. 获得用户删除确认后，仅删除生产 D1 中名为“部署验收测试”的测试联系人。
-4. 检查删除后的联系人列表为空，并保持用户已保存的收件邮箱设置。
-5. 后续源码改动仍须先完成 `npm run lint`、`npx tsc --noEmit --incremental false`、`npm test`，再提交、推送、打包和部署准确提交。
+2. 不要要求用户在聊天中粘贴任何 API Key、Cron Secret 或 bypass token，也不要读取或打印已有秘密值。
+3. 早期验收结束时生产联系人列表为空，但用户后续自行新增了测试联系人；不要擅自删除、修改联系人或发送额外测试邮件。
+4. 正常运维时检查最近一次计划任务即可；#80 和 #81 已证明轮换后的 bypass token、定时调用和去重正常。
+5. 北京时间 09:00 是最早允许发送的时间；GitHub 首个计划检查在 09:05，实际运行和收件可能延迟。不要对外承诺 09:00 整送达。
+6. 后续源码改动仍须先完成 `npm run lint`、`npx tsc --noEmit --incremental false`、`npm test`，再提交、推送、打包和部署准确提交。
 
 ## 6. 安全边界
 

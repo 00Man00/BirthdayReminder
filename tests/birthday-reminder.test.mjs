@@ -7,6 +7,7 @@ import {
   nextBirthdayDate,
 } from "../lib/birthday.ts";
 import { buildBirthdayEmail } from "../lib/email-template.ts";
+import { csvCell } from "../lib/csv.ts";
 import {
   constantTimeEqual,
   dueReminderDays,
@@ -108,6 +109,34 @@ test("提前 7 天跨年提醒和当天提醒互不重复", () => {
   );
 });
 
+test("漏跑一天可补发，但不会补发两天前的旧节点", () => {
+  const occurrence = { year: 2027, month: 1, day: 3 };
+  assert.deepEqual(
+    dueReminderDays([7, 0], occurrence, { year: 2026, month: 12, day: 28 }, 1),
+    [7],
+  );
+  assert.deepEqual(
+    dueReminderDays([7, 0], occurrence, { year: 2026, month: 12, day: 29 }, 1),
+    [],
+  );
+  assert.deepEqual(
+    dueReminderDays([1, 0], occurrence, occurrence, 1),
+    [1, 0],
+  );
+  assert.deepEqual(
+    dueReminderDays([0], occurrence, { year: 2027, month: 1, day: 4 }, 1),
+    [0],
+  );
+  const yearEndBirthday = nextBirthdayOccurrence(
+    birthday({ month: 12, day: 31 }),
+    { year: 2026, month: 12, day: 31 },
+  );
+  assert.deepEqual(
+    dueReminderDays([0], yearEndBirthday.date, { year: 2027, month: 1, day: 1 }, 1),
+    [0],
+  );
+});
+
 test("提醒幂等键会区分提前提醒与当天提醒", () => {
   const early = notificationIdempotencyKey("person-1", "2027-01-03", 7);
   const today = notificationIdempotencyKey("person-1", "2027-01-03", 0);
@@ -175,6 +204,13 @@ test("接收邮箱会规范化并拒绝无效输入", () => {
   assert.equal(normalizeNotificationEmail(123), null);
 });
 
+test("CSV 导出不会把人物资料当作电子表格公式执行", () => {
+  assert.equal(csvCell("=HYPERLINK(\"https://example.com\")"),
+    `"'=HYPERLINK(""https://example.com"")"`);
+  assert.equal(csvCell("  +SUM(1,2)"), `"'  +SUM(1,2)"`);
+  assert.equal(csvCell("朋友"), '"朋友"');
+});
+
 test("邮件 HTML 会转义用户输入", () => {
   const message = buildBirthdayEmail({
     to: "owner@example.com",
@@ -190,6 +226,23 @@ test("邮件 HTML 会转义用户输入", () => {
   assert.match(message.html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.match(message.html, /朋友 &amp; 同事/);
   assert.match(message.text, /朋友 & 同事/);
+});
+
+test("补发邮件按实际剩余天数描述，不把昨天的生日写成今天", () => {
+  const base = {
+    to: "owner@example.com",
+    recipientName: "我",
+    personName: "朋友",
+    relationship: "同学",
+    occurrenceDate: "2027-01-03",
+    birthdayDisplay: "公历 1月3日",
+  };
+  const early = buildBirthdayEmail({ ...base, leadDays: 7, daysUntil: 6 });
+  assert.match(early.subject, /补发提醒：还有 6 天/);
+  assert.match(early.text, /原定提醒日已错过/);
+  const late = buildBirthdayEmail({ ...base, leadDays: 0, daysUntil: -1 });
+  assert.match(late.subject, /补发提醒：朋友的生日已经过去 1 天/);
+  assert.doesNotMatch(late.text, /今天是朋友的生日/);
 });
 
 test("生产页面元数据不含 starter 标记", async () => {
@@ -218,4 +271,6 @@ test("定时工作流在生产密钥未配置时安全暂停而不是反复失�
   assert.match(workflow, /failed_count/);
   assert.match(workflow, /Reminder scan succeeded/);
   assert.doesNotMatch(workflow, /Required GitHub Actions secret/);
+  assert.match(workflow, /cron: "5 \* \* \* \*"/);
+  assert.match(workflow, /cron: "20,35,50 1 \* \* \*"/);
 });

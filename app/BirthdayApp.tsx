@@ -329,6 +329,10 @@ export function BirthdayApp() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setToast("备份文件超过 2 MB，请检查内容后再导入");
+      return;
+    }
     try {
       const parsed = JSON.parse(await file.text());
       const result = await requestJson<{ imported?: number }>("/api/import", { method: "POST", body: JSON.stringify(parsed) });
@@ -432,7 +436,7 @@ export function BirthdayApp() {
                 <label className="field"><span>接收邮箱</span><input type="email" required maxLength={254} autoComplete="email" value={settings.email} onChange={(event) => setSettings({ ...settings, email: event.target.value })} /><small>用于接收生日邮件，可以与 ChatGPT 登录邮箱不同。</small></label>
                 <div className="field-row">
                   <label className="field"><span>所在时区</span><select value={settings.timezone} onChange={(event) => setSettings({ ...settings, timezone: event.target.value })}><option value="Asia/Shanghai">中国标准时间</option><option value="Asia/Hong_Kong">香港时间</option><option value="Asia/Taipei">台北时间</option><option value="Asia/Singapore">新加坡时间</option><option value="America/Los_Angeles">美国太平洋时间</option><option value="America/New_York">美国东部时间</option><option value="Europe/London">伦敦时间</option></select></label>
-                  <label className="field"><span>提醒时间</span><select value={settings.reminderHour} onChange={(event) => setSettings({ ...settings, reminderHour: Number(event.target.value) })}>{Array.from({ length: 24 }, (_, hour) => <option value={hour} key={hour}>{String(hour).padStart(2, "0")}:00</option>)}</select></label>
+                  <label className="field"><span>开始提醒的时间</span><select value={settings.reminderHour} onChange={(event) => setSettings({ ...settings, reminderHour: Number(event.target.value) })}>{Array.from({ length: 24 }, (_, hour) => <option value={hour} key={hour}>{String(hour).padStart(2, "0")}:00</option>)}</select><small>这是最早发送时间；定时检查和邮件投递可能稍晚。</small></label>
                 </div>
                 <label className="switch-row" htmlFor="settings-enabled"><span className="visually-hidden">自动提醒</span><span><strong>自动提醒</strong><small>关闭后不会发送任何生日邮件</small></span><input id="settings-enabled" type="checkbox" checked={settings.enabled} onChange={(event) => setSettings({ ...settings, enabled: event.target.checked })} /></label>
                 <div className="settings-actions"><button type="button" className="secondary-button" onClick={() => void testEmail()} disabled={testingEmail || !runtime.emailDeliveryConfigured} title={runtime.emailDeliveryConfigured ? undefined : "邮件服务配置完成后才可发送测试邮件"}>{testingEmail ? "正在发送…" : "发送测试邮件"}</button><button className="primary-button" disabled={saving}>{saving ? "保存中…" : "保存设置"}</button></div>
@@ -492,7 +496,7 @@ function getReminderStatus(
     ready: true,
     title: "自动邮件提醒已准备就绪",
     detail: "站点会在安全的定时任务触发后，按你设置的日期和时间检查提醒。",
-    label: `每天 ${String(settings.reminderHour).padStart(2, "0")}:00`,
+    label: `每天 ${String(settings.reminderHour).padStart(2, "0")}:00 后`,
   };
 }
 

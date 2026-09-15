@@ -12,12 +12,13 @@ import {
 export const dynamic = "force-dynamic";
 const SCHEMA_VERSION = 1;
 const MAX_IMPORT_COUNT = 1_000;
+const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 
 export async function POST(request: Request): Promise<Response> {
   try {
     const user = requireChatGPTApiUser(request);
     await ensureUserSettings(user);
-    const payload = await readJsonObject(request);
+    const payload = await readJsonObject(request, MAX_IMPORT_BYTES);
     if (payload.schemaVersion !== SCHEMA_VERSION) {
       throw new ApiError(
         422,

@@ -147,6 +147,13 @@ export const notificationLog = sqliteTable(
   ],
 );
 
+export const emailTestLog = sqliteTable("email_test_log", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => userSettings.userId, { onDelete: "cascade" }),
+  lastSentAt: text("last_sent_at").notNull(),
+});
+
 export type UserSettingsRow = typeof userSettings.$inferSelect;
 export type PersonRow = typeof people.$inferSelect;
 export type NotificationLogRow = typeof notificationLog.$inferSelect;

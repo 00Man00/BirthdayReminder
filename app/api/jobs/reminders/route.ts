@@ -9,7 +9,7 @@ export async function POST(request: Request): Promise<Response> {
     authorizeCron(request);
     const payload = await readOptionalJson(request);
     const isDevelopment =
-      typeof process !== "undefined" && process.env.NODE_ENV !== "production";
+      typeof process !== "undefined" && process.env.NODE_ENV === "development";
     const forcedDate =
       isDevelopment && typeof payload.date === "string" ? payload.date : undefined;
     const ignoreReminderHour =
@@ -44,13 +44,7 @@ function authorizeCron(request: Request): void {
 }
 
 async function readOptionalJson(request: Request): Promise<Record<string, unknown>> {
-  const text = await request.text();
-  if (!text.trim()) return {};
-  const clone = new Request(request.url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: text,
-  });
-  return readJsonObject(clone);
+  if (!request.body) return {};
+  return readJsonObject(request, 1_024);
 }
 

@@ -83,14 +83,14 @@ npx wrangler d1 migrations apply DB --local --persist-to .wrangler/state --confi
 
 ## 自动提醒：GitHub Actions
 
-仓库内的 [`.github/workflows/reminders.yml`](.github/workflows/reminders.yml) 会在每小时第 17 分钟调用一次：
+仓库内的 [`.github/workflows/reminders.yml`](.github/workflows/reminders.yml) 会在每小时第 5 分钟调用一次；北京时间 09:20、09:35、09:50 还会额外检查：
 
 ```text
 POST {SITE_URL}/api/jobs/reminders
 Authorization: Bearer {CRON_SECRET}
 ```
 
-选择第 17 分钟是为了避开整点的 Actions 高峰。服务端按当前日期、提醒计划和发送记录决定是否真正发信，因此定时器可以安全地周期性触发。
+北京时间 09:05 是默认 09:00 设置后最早计划的检查时刻，并非邮件到达保证。选择非整点是为了避开 Actions 高峰；额外检查能降低首轮延迟或漏跑的影响。服务端按用户时区、日期、提醒计划和发送记录决定是否真正发信，因此定时器可以安全地周期性触发。若前一天的节点全部漏跑，次日会在设置的开始时间后补发一次，并在邮件中说明；再早的节点不会自动追补。
 
 仓库缺少 `SITE_URL`、`CRON_SECRET` 或私有站点所需的
 `SITES_BYPASS_TOKEN` 时，定时任务会安全暂停并显示 Notice，不会每小时制造一次
@@ -109,7 +109,7 @@ Authorization: Bearer {CRON_SECRET}
 
 提交工作流到默认分支后，在 **Actions → 念念生日提醒 → Run workflow** 手动运行一次，确认成功后再依赖定时执行。工作流不会打印密钥或响应正文。
 
-GitHub 的计划任务不是实时 SLA：它只从默认分支运行，在高负载时可能延迟或被丢弃；公开仓库连续 60 天无活动时计划任务还会被自动停用。详见 [GitHub schedule 说明](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)。对时间可靠性要求更高时，可改用持续运行的外部调度器；直接部署到 Cloudflare Workers 的维护者也可以增加 [Cloudflare Cron Trigger](https://developers.cloudflare.com/workers/configuration/cron-triggers/)，但当前仓库没有默认启用 `scheduled()` 入口。
+GitHub 的计划任务不是实时 SLA：它只从默认分支运行，在高负载时可能延迟或被丢弃；公开仓库连续 60 天无活动时计划任务还会被自动停用。邮件服务与收件箱投递还可能增加延迟，所以不能承诺北京时间 09:00 整收到。详见 [GitHub schedule 说明](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)。对时间可靠性要求更高时，可改用持续运行的外部调度器；直接部署到 Cloudflare Workers 的维护者也可以增加 [Cloudflare Cron Trigger](https://developers.cloudflare.com/workers/configuration/cron-triggers/)，但当前仓库没有默认启用 `scheduled()` 入口。
 
 ## 部署与跨设备使用
 
@@ -179,7 +179,7 @@ curl --fail-with-body --request POST \
 - **定时任务返回 401**：确认 GitHub 与 Sites 中的 `CRON_SECRET` 完全一致。私有站点若先返回登录页，还要检查 `SITES_BYPASS_TOKEN` 是否缺失或已被轮换。
 - **Resend 返回 403**：发件地址通常不在已验证域名，或仍在用只允许测试账号收件的 `resend.dev`。
 - **没有收到邮件**：先看 Actions 最近一次运行，再核对人物的下一次生日、提醒日、收件邮箱和垃圾邮件箱；用 `EMAIL_MODE=console` 在本地确认匹配结果。
-- **任务偶尔晚到**：GitHub schedule 允许延迟；小时轮询和服务端日期判断可以容忍普通延迟，但对严格时效应使用更可靠的外部调度器。
+- **任务偶尔晚到**：GitHub schedule 允许延迟；北京时间 09 点增加了检查次数，次日还可补发前一天漏掉的节点，但对严格时效应使用更可靠的外部调度器。
 - **换电脑后看不到数据**：如果访问的是原部署，请确认登录了同一个 ChatGPT 账号；如果创建了新 Site，需要从旧 Site 导出再导入。
 
 更多排查顺序和安全注意事项见 [docs/OPERATIONS.md](docs/OPERATIONS.md)。

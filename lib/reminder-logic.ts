@@ -4,12 +4,14 @@ export function dueReminderDays(
   reminderDays: number[],
   occurrenceDate: LocalDate,
   today: LocalDate,
+  maxDelayDays = 0,
 ): number[] {
   return [...new Set(reminderDays)]
     .filter((leadDays) => {
       if (!Number.isInteger(leadDays) || leadDays < 0) return false;
       const scheduledDate = addDays(occurrenceDate, -leadDays);
-      return daysBetween(scheduledDate, today) === 0;
+      const delayDays = daysBetween(scheduledDate, today);
+      return delayDays >= 0 && delayDays <= maxDelayDays;
     })
     .sort((a, b) => b - a);
 }

@@ -2,7 +2,9 @@ import { and, eq } from "drizzle-orm";
 import { ensureDatabase, getD1, getDb } from "@/db";
 import { notificationLog, people, userSettings, type PersonRow } from "@/db/schema";
 import {
+  addDays,
   birthdayDisplayLabel,
+  daysBetween,
   localDateInTimezone,
   nextBirthdayOccurrence,
   parseLocalDate,
@@ -22,6 +24,7 @@ export {
 } from "@/lib/reminder-logic";
 
 const MAX_ATTEMPTS = 3;
+const MAX_CATCH_UP_DAYS = 1;
 const PROCESSING_STALE_MS = 30 * 60 * 1000;
 
 export type ReminderScanResult = {
@@ -71,8 +74,7 @@ export async function runReminderScan(
       day: local.day,
     };
 
-    // The job runs hourly. Scanning every run after the preferred hour makes
-    // delayed schedules self-healing; the notification log keeps it idempotent.
+    // The configured hour is an earliest-send threshold, not a delivery SLA.
     if (!options.ignoreReminderHour && local.hour < settings.reminderHour) {
       result.skipped += 1;
       continue;
@@ -89,53 +91,68 @@ export async function runReminderScan(
       try {
         occurrence = nextBirthdayOccurrence(
           birthdayDefinitionFromRow(person),
-          today,
+          addDays(today, -MAX_CATCH_UP_DAYS),
         );
       } catch {
         result.failed += 1;
         continue;
       }
 
-      for (const leadDays of dueReminderDays(
+      const dueDays = dueReminderDays(
         parseStoredReminderDays(person.reminderDays),
         occurrence.date,
         today,
-      )) {
-        result.remindersDue += 1;
-        const claim = await claimNotification(
-          person,
-          occurrence.dateString,
-          leadDays,
-          instant,
-        );
-        if (!claim) {
-          result.skipped += 1;
-          continue;
-        }
+        MAX_CATCH_UP_DAYS,
+      );
+      // If two stages converge after a missed run, send only the most timely
+      // stage (for example, today's birthday rather than yesterday's pre-alert).
+      const leadDays = dueDays.at(-1);
+      if (leadDays === undefined) continue;
 
-        try {
-          const delivery = await sendBirthdayEmail({
-            to: settings.email,
-            recipientName: settings.displayName,
-            personName: person.name,
-            relationship: person.relationship,
+      const scheduledDate = addDays(occurrence.date, -leadDays);
+      const createdAt = new Date(person.createdAt);
+      if (
+        Number.isFinite(createdAt.getTime()) &&
+        daysBetween(localDateInTimezone(createdAt, settings.timezone), scheduledDate) < 0
+      ) {
+        continue;
+      }
+
+      result.remindersDue += 1;
+      const claim = await claimNotification(
+        person,
+        occurrence.dateString,
+        leadDays,
+        instant,
+      );
+      if (!claim) {
+        result.skipped += 1;
+        continue;
+      }
+
+      try {
+        const delivery = await sendBirthdayEmail({
+          to: settings.email,
+          recipientName: settings.displayName,
+          personName: person.name,
+          relationship: person.relationship,
+          leadDays,
+          daysUntil: daysBetween(today, occurrence.date),
+          occurrenceDate: occurrence.dateString,
+          birthdayDisplay: birthdayDisplayLabel(
+            birthdayDefinitionFromRow(person),
+          ),
+          idempotencyKey: notificationIdempotencyKey(
+            person.id,
+            occurrence.dateString,
             leadDays,
-            occurrenceDate: occurrence.dateString,
-            birthdayDisplay: birthdayDisplayLabel(
-              birthdayDefinitionFromRow(person),
-            ),
-            idempotencyKey: notificationIdempotencyKey(
-              person.id,
-              occurrence.dateString,
-              leadDays,
-            ),
-          });
-          await markNotificationSent(claim.id, delivery.providerMessageId);
-          result.sent += 1;
-        } catch (error) {
-          await markNotificationFailed(claim.id, error);
-          result.failed += 1;
-        }
+          ),
+        });
+        await markNotificationSent(claim.id, delivery.providerMessageId);
+        result.sent += 1;
+      } catch (error) {
+        await markNotificationFailed(claim.id, error);
+        result.failed += 1;
       }
     }
   }

@@ -4,6 +4,7 @@ export type BirthdayEmailInput = {
   personName: string;
   relationship: string;
   leadDays: number;
+  daysUntil?: number;
   occurrenceDate: string;
   birthdayDisplay: string;
   test?: boolean;
@@ -15,24 +16,33 @@ export function buildBirthdayEmail(input: BirthdayEmailInput): {
   text: string;
   html: string;
 } {
-  const isToday = input.leadDays === 0;
   const isTest = input.test === true;
-  const subject = isTest
-    ? "生日提醒测试邮件发送成功"
+  const daysUntil = input.daysUntil ?? input.leadDays;
+  const isToday = daysUntil === 0;
+  const isPast = daysUntil < 0;
+  const isCatchUp = !isTest && daysUntil < input.leadDays;
+  const reminderSubject = isPast
+    ? `${input.personName}的生日已经过去 ${-daysUntil} 天`
     : isToday
       ? `今天是${input.personName}的生日 🎂`
-      : `还有 ${input.leadDays} 天：别忘了为${input.personName}准备生日礼物`;
+      : `还有 ${daysUntil} 天：别忘了为${input.personName}准备生日礼物`;
+  const subject = isTest
+    ? "生日提醒测试邮件发送成功"
+    : `${isCatchUp ? "补发提醒：" : ""}${reminderSubject}`;
   const greeting = `${input.recipientName || "你好"}，`;
   const headline = isTest
     ? "你的生日提醒邮件已经配置成功。"
-    : isToday
+    : isPast
+      ? `${input.personName}的生日已经过去 ${-daysUntil} 天。这是延迟补发的提醒。`
+      : isToday
       ? `今天是${input.personName}的生日，记得送上祝福！`
-      : `${input.personName}的生日还有 ${input.leadDays} 天，可以开始准备礼物了。`;
+      : `${input.personName}的生日还有 ${daysUntil} 天，可以开始准备礼物了。`;
   const detailLines = [
     `人物：${input.personName}`,
     `关系：${input.relationship || "未填写"}`,
     `生日：${input.birthdayDisplay}`,
     `本次日期：${input.occurrenceDate}`,
+    ...(isCatchUp ? ["原定提醒日已错过，这封邮件是补发提醒。"] : []),
   ];
   const footer = "这封邮件由「念念」自动发送。你可以在工具中调整提醒时间或关闭提醒。";
   const text = [greeting, "", headline, "", ...detailLines, "", footer].join("\n");

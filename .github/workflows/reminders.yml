@@ -2,8 +2,10 @@ name: 念念生日提醒
 
 on:
   schedule:
-    # UTC. Avoid the top of the hour, when scheduled Actions are more likely to queue.
-    - cron: "17 * * * *"
+    # UTC. Scan hourly at :05; 01:05 UTC is 09:05 in Beijing.
+    # Extra retries in Beijing's 09:00 hour reduce the impact of a delayed run.
+    - cron: "5 * * * *"
+    - cron: "20,35,50 1 * * *"
   workflow_dispatch:
 
 permissions:
