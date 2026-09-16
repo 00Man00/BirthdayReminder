@@ -1,4 +1,4 @@
-import { requireChatGPTApiUser } from "@/app/chatgpt-auth";
+import { requireAppUser } from "@/app/auth/session";
 import { getRuntimeEnv } from "@/db";
 import { noStoreJson, routeErrorResponse } from "@/lib/http";
 import { reminderRuntimeReadiness } from "@/lib/runtime-readiness";
@@ -8,13 +8,13 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request): Promise<Response> {
   try {
-    const user = requireChatGPTApiUser(request);
+    const user = await requireAppUser(request);
     const settings = await ensureUserSettings(user);
     return noStoreJson({
       authenticated: true,
       user: {
         displayName: user.displayName,
-        email: user.email,
+        phoneLast4: user.phoneLast4,
       },
       settings: serializeSettings(settings),
       runtime: reminderRuntimeReadiness(getRuntimeEnv()),

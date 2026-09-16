@@ -24,6 +24,7 @@ jobs:
       SITE_URL: ${{ secrets.SITE_URL }}
       CRON_SECRET: ${{ secrets.CRON_SECRET }}
       SITES_BYPASS_TOKEN: ${{ secrets.SITES_BYPASS_TOKEN }}
+      SITES_ACCESS_MODE: ${{ vars.SITES_ACCESS_MODE }}
     steps:
       - name: Check scheduler configuration
         id: configuration
@@ -34,7 +35,9 @@ jobs:
           missing=()
           [[ -n "${SITE_URL:-}" ]] || missing+=(SITE_URL)
           [[ -n "${CRON_SECRET:-}" ]] || missing+=(CRON_SECRET)
-          [[ -n "${SITES_BYPASS_TOKEN:-}" ]] || missing+=(SITES_BYPASS_TOKEN)
+          if [[ "${SITES_ACCESS_MODE:-private}" != "public" ]]; then
+            [[ -n "${SITES_BYPASS_TOKEN:-}" ]] || missing+=(SITES_BYPASS_TOKEN)
+          fi
 
           if (( ${#missing[@]} > 0 )); then
             printf '::notice::Birthday reminders are paused until these Actions secrets are configured: %s\n' "${missing[*]}"
@@ -64,9 +67,11 @@ jobs:
             --header "Content-Type: application/json"
           )
 
-          headers+=(
-            --header "OAI-Sites-Authorization: Bearer ${SITES_BYPASS_TOKEN}"
-          )
+          if [[ -n "${SITES_BYPASS_TOKEN:-}" ]]; then
+            headers+=(
+              --header "OAI-Sites-Authorization: Bearer ${SITES_BYPASS_TOKEN}"
+            )
+          fi
 
           response_file="$(mktemp)"
           error_file="$(mktemp)"

@@ -2,11 +2,13 @@
 
 本文面向 `BirthdayReminder` 的站点所有者。日常使用者通常只需在应用内维护人物，并定期导出 JSON。
 
+手机号与 Android 版本的生产迁移尚未完成；迁移窗口与真机检查请先阅读 [Android 实施说明](ANDROID_APP_IMPLEMENTATION.md)。现有线上私有 Site 仍使用旧 ChatGPT 身份，以下手机号步骤只适用于新版本上线后。
+
 ## 运行组成
 
 一次完整的生产提醒依赖四部分：
 
-1. OpenAI Sites 承载 Vinext 应用，并提供 ChatGPT 登录身份。
+1. OpenAI Sites 承载 Vinext 应用；新版本使用应用会话和手机号验证码确认身份。
 2. Cloudflare D1 通过逻辑绑定 `DB` 保存用户、人物、提醒设置和发送记录。
 3. Resend 根据应用发出的请求投递邮件。
 4. GitHub Actions（或另一个外部调度器）定期调用受保护的 `/api/jobs/reminders`。
@@ -32,12 +34,18 @@
 | `RESEND_API_KEY` | Secret | 独立、最小权限的 Resend API Key |
 | `RESEND_FROM_EMAIL` | 普通环境变量 | `念念 <birthday@已验证域名>` |
 | `CRON_SECRET` | Secret | 至少 32 个随机字节 |
+| `ALLOWED_PHONE_NUMBERS` | Secret | 仅允许登录的 E.164 手机号清单 |
+| `PHONE_HASH_PEPPER`、`SESSION_SECRET` | Secret | 两段各至少 32 随机字节 |
+| `ALIYUN_ACCESS_KEY_ID`、`ALIYUN_ACCESS_KEY_SECRET` | Secret | 限定 `dysms:SendSms` 的阿里云 RAM 凭据 |
+| `ALIYUN_SMS_SIGN_NAME`、`ALIYUN_SMS_TEMPLATE_CODE` | 环境变量 | 已审核通过的验证码签名与模板 |
 
 运行时值应由 Sites 管理，不要写进 `.openai/hosting.json`。修改运行时环境后，保存并部署一个版本以应用新的环境修订。
 
 ### 3. 调度器
 
 在 GitHub Actions 中设置 `SITE_URL` 和同值的 `CRON_SECRET`。如果私有站点的登录门禁会拦截身份为空的调度请求，站点所有者还需要明确生成 SIWC bypass bearer token，并把它设置为 `SITES_BYPASS_TOKEN`。
+
+将 Site 安全迁移为可公开打开后，在 GitHub Repository Variables 设置 `SITES_ACCESS_MODE=public`；工作流此时不再要求绕过令牌。未设该变量时按私有站点处理，避免迁移前因缺少令牌每小时触发失败。
 
 工作流会在上述任一 Secret 缺失时安全暂停并显示 Notice，而不是让每小时任务失败并反复发送失败通知。完成全部配置后，实际调用中的认证、网络、接口错误或提醒扫描内部失败仍会使工作流失败。
 
@@ -104,7 +112,7 @@ JSON 默认未加密，里面可能有真实姓名、关系、生日、备注和
 
 ### 继续使用已部署站点
 
-无需复制数据库或安装软件。打开相同的 Sites URL，用同一个 ChatGPT 账号登录即可。若数据为空，先核对是否打开了另一个 Site 或登录了另一个账号。
+无需复制数据库。打开相同的 Sites URL，或安装对应 Android APK，用同一手机号登录即可。若数据为空，先核对是否打开了另一个 Site，或旧 ChatGPT 账号的 JSON 是否尚未导入。
 
 ### 继续本地开发
 
@@ -120,13 +128,13 @@ JSON 默认未加密，里面可能有真实姓名、关系、生日、备注和
 2. 暂停旧仓库的计划工作流，避免迁移期间继续发信。
 3. 发布代码到新 Site，让 Sites 连接新的 `DB` 绑定并应用 `drizzle/` 迁移。
 4. 在新 Sites 环境重新设置邮件和 Cron 变量；不要复制包含密钥的文件。
-5. 用目标 ChatGPT 账号登录新站点，先导出其空白/现有状态作为回滚点，再导入旧站点 JSON。
+5. 用目标白名单手机号登录新站点，先导出其空白/现有状态作为回滚点，再导入旧站点 JSON。
 6. 比较人物数量、历法、闰月标记、提醒日、下一次生日和收件邮箱。
-7. 把 GitHub `SITE_URL` 更新为新地址，设置/轮换 `CRON_SECRET`。私有站点还要为新 Site 明确生成新的 bypass token。
+7. 把 GitHub `SITE_URL` 更新为新地址，设置/轮换 `CRON_SECRET`。私有站点还要为新 Site 明确生成新的 bypass token；安全迁移到公开访问后设 `SITES_ACCESS_MODE=public`。
 8. 手动运行工作流，确认测试提醒与去重，再启用计划运行。
 9. 保留旧站点只读观察一段时间；确认无误后再按组织的数据保留政策下线。
 
-同一 ChatGPT 用户在不同 Site 中的稳定用户 ID 不同。JSON 导入会把数据归属到当前目标账号，这是迁移流程中不能跳过的步骤。
+从旧 ChatGPT 身份迁移到手机号身份，用户 ID 一定变化。JSON 导入会把资料归属到当前手机号账号，这是迁移流程中不能跳过的步骤。旧身份对应的提醒应在迁移窗口暂停，防止重复发送。
 
 ## 回滚
 
@@ -137,10 +145,9 @@ JSON 默认未加密，里面可能有真实姓名、关系、生日、备注和
 
 ## 隐私与安全清单
 
-- 默认使用私有 Site，只向需要的人授权。
-- 所有读写接口都在服务端使用 Sites 用户 ID 过滤，不信任客户端提交的 owner/user ID。
-- ChatGPT 登录证明身份，但不自动证明某个工作区成员资格；额外的组织访问要求应由 Sites 访问策略控制。
-- 调度入口同时要求 Sites 绕过令牌（私有站点门禁层）和应用 `CRON_SECRET`（业务接口层）。
+- 手机号版本的页面可公开打开；所有生日资料接口必须先由服务端验证应用会话，再按用户 ID 过滤，不信任客户端提交的 owner/user ID。
+- 会话 Cookie 使用 `HttpOnly; Secure; SameSite=Lax`。数据库仅存会话 token 哈希和手机号 HMAC；不得在日志记录明文号码或验证码。
+- 调度入口始终要求应用 `CRON_SECRET`；Site 仍私有时还需 Sites 绕过令牌。
 - API Key、Cron secret、bypass token 只存入 Sites/GitHub 的 Secret 管理，不进入 Git、镜像层、日志、截图或工单。
 - 为 Resend 使用项目专用 Key；离职、权限变更或疑似泄露时轮换。
 - 日志只保留任务计数和错误类别，避免姓名、完整生日、收件邮箱及邮件正文。

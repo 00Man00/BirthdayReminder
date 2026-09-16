@@ -1,4 +1,4 @@
-import { requireChatGPTApiUser } from "@/app/chatgpt-auth";
+import { requireAppUser } from "@/app/auth/session";
 import { getD1 } from "@/db";
 import { ApiError, noStoreJson, readJsonObject, routeErrorResponse } from "@/lib/http";
 import { parsePersonPayload } from "@/lib/people";
@@ -16,7 +16,7 @@ const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 
 export async function POST(request: Request): Promise<Response> {
   try {
-    const user = requireChatGPTApiUser(request);
+    const user = await requireAppUser(request);
     await ensureUserSettings(user);
     const payload = await readJsonObject(request, MAX_IMPORT_BYTES);
     if (payload.schemaVersion !== SCHEMA_VERSION) {

@@ -1,4 +1,4 @@
-import { ChatGPTAuthenticationError } from "@/app/chatgpt-auth";
+import { AppAuthenticationError } from "@/app/auth/session";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -31,19 +31,19 @@ export function jsonError(
       code,
       ...(details && details.length > 0 ? { details } : {}),
     },
-    { status },
+    { status, headers: { "Cache-Control": "no-store" } },
   );
 }
 
 export function routeErrorResponse(error: unknown): Response {
-  if (error instanceof ChatGPTAuthenticationError) {
+  if (error instanceof AppAuthenticationError) {
     return Response.json(
       {
         authenticated: false,
         error: "请先登录后再使用生日提醒。",
         code: "UNAUTHENTICATED",
       },
-      { status: 401 },
+      { status: 401, headers: { "Cache-Control": "no-store" } },
     );
   }
   if (error instanceof ApiError) {

@@ -1,4 +1,4 @@
-import { requireChatGPTApiUser } from "@/app/chatgpt-auth";
+import { requireAppUser } from "@/app/auth/session";
 import { noStoreJson, readJsonObject, routeErrorResponse } from "@/lib/http";
 import {
   ensureUserSettings,
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request): Promise<Response> {
   try {
-    const user = requireChatGPTApiUser(request);
+    const user = await requireAppUser(request);
     const settings = await ensureUserSettings(user);
     return noStoreJson({ settings: serializeSettings(settings) });
   } catch (error) {
@@ -20,7 +20,7 @@ export async function GET(request: Request): Promise<Response> {
 
 export async function PUT(request: Request): Promise<Response> {
   try {
-    const user = requireChatGPTApiUser(request);
+    const user = await requireAppUser(request);
     const payload = await readJsonObject(request);
     const settings = await updateUserSettings(user, payload);
     return noStoreJson({ settings: serializeSettings(settings) });
