@@ -156,12 +156,10 @@ export const emailTestLog = sqliteTable("email_test_log", {
 
 export const appUsers = sqliteTable("app_users", {
   id: text("id").primaryKey(),
-  phoneHash: text("phone_hash").notNull(),
-  phoneLast4: text("phone_last4").notNull(),
   displayName: text("display_name").notNull(),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
-}, (table) => [uniqueIndex("uniq_app_users_phone_hash").on(table.phoneHash)]);
+});
 
 export const authSessions = sqliteTable("auth_sessions", {
   id: text("id").primaryKey(),
@@ -175,17 +173,6 @@ export const authSessions = sqliteTable("auth_sessions", {
   uniqueIndex("uniq_auth_sessions_token_hash").on(table.tokenHash),
   index("idx_auth_sessions_user_expiry").on(table.userId, table.expiresAt),
 ]);
-
-export const smsChallenges = sqliteTable("sms_challenges", {
-  id: text("id").primaryKey(),
-  phoneHash: text("phone_hash").notNull(),
-  codeHash: text("code_hash").notNull(),
-  expiresAt: text("expires_at").notNull(),
-  consumedAt: text("consumed_at"),
-  attempts: integer("attempts").notNull().default(0),
-  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
-  sentAt: text("sent_at").notNull(),
-}, (table) => [index("idx_sms_challenges_phone_created").on(table.phoneHash, table.createdAt)]);
 
 export const authRateLimits = sqliteTable("auth_rate_limits", {
   key: text("key").primaryKey(),

@@ -9,14 +9,7 @@ type RuntimeEnv = {
   CRON_SECRET?: string;
   EMAIL_MODE?: string;
   SESSION_SECRET?: string;
-  PHONE_HASH_PEPPER?: string;
-  ALLOWED_PHONE_NUMBERS?: string;
-  ALIYUN_ACCESS_KEY_ID?: string;
-  ALIYUN_ACCESS_KEY_SECRET?: string;
-  ALIYUN_SMS_SIGN_NAME?: string;
-  ALIYUN_SMS_TEMPLATE_CODE?: string;
-  SMS_MODE?: string;
-  SMS_DEV_CODE?: string;
+  APP_LOGIN_PASSWORD?: string;
 };
 
 let initializedDatabase: D1Database | null = null;
@@ -135,13 +128,10 @@ const RUNTIME_SCHEMA_SQL = [
   `CREATE INDEX IF NOT EXISTS idx_notification_user_created ON notification_log (user_id, created_at)`,
   `CREATE TABLE IF NOT EXISTS app_users (
     id TEXT PRIMARY KEY NOT NULL,
-    phone_hash TEXT NOT NULL,
-    phone_last4 TEXT NOT NULL,
     display_name TEXT NOT NULL,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
   )`,
-  `CREATE UNIQUE INDEX IF NOT EXISTS uniq_app_users_phone_hash ON app_users (phone_hash)`,
   `CREATE TABLE IF NOT EXISTS auth_sessions (
     id TEXT PRIMARY KEY NOT NULL,
     user_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
@@ -153,17 +143,6 @@ const RUNTIME_SCHEMA_SQL = [
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS uniq_auth_sessions_token_hash ON auth_sessions (token_hash)`,
   `CREATE INDEX IF NOT EXISTS idx_auth_sessions_user_expiry ON auth_sessions (user_id, expires_at)`,
-  `CREATE TABLE IF NOT EXISTS sms_challenges (
-    id TEXT PRIMARY KEY NOT NULL,
-    phone_hash TEXT NOT NULL,
-    code_hash TEXT NOT NULL,
-    expires_at TEXT NOT NULL,
-    consumed_at TEXT,
-    attempts INTEGER DEFAULT 0 NOT NULL,
-    created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    sent_at TEXT NOT NULL
-  )`,
-  `CREATE INDEX IF NOT EXISTS idx_sms_challenges_phone_created ON sms_challenges (phone_hash, created_at)`,
   `CREATE TABLE IF NOT EXISTS auth_rate_limits (
     key TEXT PRIMARY KEY NOT NULL,
     window_start TEXT NOT NULL,
