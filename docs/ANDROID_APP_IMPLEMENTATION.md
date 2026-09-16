@@ -39,7 +39,7 @@
 
 ## APK 构建与安装
 
-Android 工程使用 Android Gradle Plugin 8.13.2、Gradle 8.13、JDK 17 和 Android SDK 36。当前工作电脑尚未安装 Android SDK，因此分支工作流 `.github/workflows/android-apk.yml` 在 GitHub Actions 构建调试 APK，并上传 `niannian-debug-apk`。在该仓库的 Actions 运行页下载 `app-debug.apk` 到 Android 手机，即可安装调试包。调试包会访问 `android/app/build.gradle` 中配置的 HTTPS Site；正式服务上线前，该网址仍会展示旧的 Sites 私有登录门禁。
+Android 工程使用 Android Gradle Plugin 8.13.2、Gradle 8.13、JDK 17 和 Android SDK 36。当前工作电脑尚未安装 Android SDK，因此分支工作流 `.github/workflows/android-apk.yml` 在 GitHub Actions 构建调试 APK，并直接上传 `app-debug.apk`。在该仓库的 Actions 运行页下载此文件到 Android 手机，即可安装调试包。调试包会访问 `android/app/build.gradle` 中配置的 HTTPS Site；正式服务上线前，该网址仍会展示旧的 Sites 私有登录门禁。
 
 `com.manleo.niannian` 目前为暂定包名，首次签名正式发布前应确认。GitHub Actions 的调试签名可能每次不同，适合安装验收，不适合作为长期更新渠道。正式分发需要固定 Release keystore，且不得提交 keystore 或密码。`android/.gradle`、构建输出、本地 SDK 路径和签名文件已由 `.gitignore` 排除。
 
