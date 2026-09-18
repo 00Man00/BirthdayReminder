@@ -38,7 +38,7 @@ npm run dev
 ## 生产迁移顺序
 
 1. 在旧私有站点以原账号导出 JSON，确认文件可读并保存到受保护位置。
-2. 在旧站点暂时关闭自动提醒，记录当前设置，避免迁移窗口重复发信。
+2. 记录旧站点的提醒设置。迁移 `0002` 会先暂停既有身份的自动提醒，避免迁移窗口重复发信；导入备份后再由新单用户身份恢复原设置。
 3. 审核并发布包含 `drizzle/0002_parallel_daimon_hellstrom.sql` 的代码。
 4. 在 Sites Secret 管理中设置 `APP_LOGIN_PASSWORD` 与 `SESSION_SECRET`，保持旧访问设置完成一次受控部署。
 5. 验证未登录访问联系人、设置、导入、导出和测试邮件接口均返回 401；`/api/jobs/reminders` 仍独立验证 `CRON_SECRET`。
