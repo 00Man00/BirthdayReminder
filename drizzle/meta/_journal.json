@@ -15,6 +15,13 @@
       "when": 1789436415629,
       "tag": "0001_fine_jack_murdock",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1789561087461,
+      "tag": "0002_parallel_daimon_hellstrom",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,4 @@
-import { requireChatGPTApiUser } from "@/app/chatgpt-auth";
+import { requireAppUser } from "@/app/auth/session";
 import { csvCell } from "@/lib/csv";
 import { routeErrorResponse } from "@/lib/http";
 import { listOwnedPeople, parseStoredReminderDays } from "@/lib/people";
@@ -9,7 +9,7 @@ const SCHEMA_VERSION = 1;
 
 export async function GET(request: Request): Promise<Response> {
   try {
-    const user = requireChatGPTApiUser(request);
+    const user = await requireAppUser(request);
     const settings = await ensureUserSettings(user);
     const rows = await listOwnedPeople(user.userId);
     const people = rows.map((row) => ({

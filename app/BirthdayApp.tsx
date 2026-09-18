@@ -77,15 +77,24 @@ const emptyDraft = (): PersonDraft => ({
 });
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, {
-    ...init,
-    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      credentials: "same-origin",
+      headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+    });
+  } catch {
+    throw new Error("网络连接中断，请检查网络后重试。");
+  }
   const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok) {
     const message = typeof payload?.error === "string" ? payload.error : "操作没有完成，请稍后再试";
     const error = new Error(message) as Error & { status?: number };
     error.status = response.status;
+    if (response.status === 401 && typeof window !== "undefined") {
+      window.dispatchEvent(new Event("niannian:session-expired"));
+    }
     throw error;
   }
   return payload as T;
@@ -153,7 +162,6 @@ export function BirthdayApp() {
   const [view, setView] = useState<View>("overview");
   const [people, setPeople] = useState<Person[]>([]);
   const [settings, setSettings] = useState<UserSettings | null>(null);
-  const [accountEmail, setAccountEmail] = useState("");
   const [runtime, setRuntime] = useState<RuntimeReadiness>({
     emailDeliveryConfigured: false,
     reminderJobConfigured: false,
@@ -178,7 +186,7 @@ export function BirthdayApp() {
     try {
       const session = await requestJson<{
         authenticated?: boolean;
-        user?: Partial<UserSettings>;
+        user?: { displayName?: string };
         settings?: Partial<UserSettings>;
         runtime?: Partial<RuntimeReadiness>;
       }>("/api/session");
@@ -187,7 +195,6 @@ export function BirthdayApp() {
         return;
       }
       const source = session.settings ?? {};
-      setAccountEmail(String(session.user?.email ?? ""));
       setSettings({
         email: String(source.email ?? ""),
         displayName: String(source.displayName ?? source.email ?? "你"),
@@ -216,6 +223,15 @@ export function BirthdayApp() {
     const timer = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(timer);
   }, [load]);
+  useEffect(() => {
+    const expired = () => {
+      setAuthenticated(false);
+      setPeople([]);
+      setSettings(null);
+    };
+    window.addEventListener("niannian:session-expired", expired);
+    return () => window.removeEventListener("niannian:session-expired", expired);
+  }, []);
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(""), 3200);
@@ -325,6 +341,17 @@ export function BirthdayApp() {
     finally { setTestingEmail(false); }
   };
 
+  const logout = async () => {
+    try {
+      await requestJson("/api/auth/logout", { method: "POST", body: "{}" });
+      setPeople([]);
+      setSettings(null);
+      setAuthenticated(false);
+    } catch (caught) {
+      setToast(caught instanceof Error ? caught.message : "退出登录失败");
+    }
+  };
+
   const importBackup = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -342,7 +369,8 @@ export function BirthdayApp() {
   };
 
   if (loading) return <LoadingScreen />;
-  if (!authenticated) return <SignInScreen />;
+  if (!authenticated) return <SignInScreen onSignedIn={() => void load()} />;
+  if (error && !settings) return <UnavailableScreen message={error} onRetry={() => void load()} />;
 
   const name = settings?.displayName?.split(/[\s@]/)[0] || "你";
   const reminderStatus = getReminderStatus(settings, runtime);
@@ -362,7 +390,7 @@ export function BirthdayApp() {
         <div className="sidebar-note"><span>✦</span><p>今天也别忘了<br />关心重要的人</p></div>
         <button className="profile" type="button" onClick={() => setView("settings")} aria-label="打开账号设置">
           <span className="avatar">{name.slice(0, 1).toUpperCase()}</span>
-          <span><strong>{name}</strong><small>{accountEmail || settings?.email}</small></span><b>···</b>
+          <span><strong>{name}</strong><small>私人生日提醒</small></span><b>···</b>
         </button>
       </aside>
 
@@ -433,7 +461,7 @@ export function BirthdayApp() {
                   <span>{reminderStatus.ready ? "✓" : "!"}</span>
                   <div><strong>{reminderStatus.title}</strong><p>{reminderStatus.detail}</p></div>
                 </div>
-                <label className="field"><span>接收邮箱</span><input type="email" required maxLength={254} autoComplete="email" value={settings.email} onChange={(event) => setSettings({ ...settings, email: event.target.value })} /><small>用于接收生日邮件，可以与 ChatGPT 登录邮箱不同。</small></label>
+                <label className="field"><span>接收邮箱</span><input type="email" required maxLength={254} autoComplete="email" value={settings.email} onChange={(event) => setSettings({ ...settings, email: event.target.value })} /><small>生日提醒会发送到这里，登录口令不会通过邮件传输。</small></label>
                 <div className="field-row">
                   <label className="field"><span>所在时区</span><select value={settings.timezone} onChange={(event) => setSettings({ ...settings, timezone: event.target.value })}><option value="Asia/Shanghai">中国标准时间</option><option value="Asia/Hong_Kong">香港时间</option><option value="Asia/Taipei">台北时间</option><option value="Asia/Singapore">新加坡时间</option><option value="America/Los_Angeles">美国太平洋时间</option><option value="America/New_York">美国东部时间</option><option value="Europe/London">伦敦时间</option></select></label>
                   <label className="field"><span>开始提醒的时间</span><select value={settings.reminderHour} onChange={(event) => setSettings({ ...settings, reminderHour: Number(event.target.value) })}>{Array.from({ length: 24 }, (_, hour) => <option value={hour} key={hour}>{String(hour).padStart(2, "0")}:00</option>)}</select><small>这是最早发送时间；定时检查和邮件投递可能稍晚。</small></label>
@@ -450,7 +478,7 @@ export function BirthdayApp() {
               </section>
 
               <section className="settings-card account-card">
-                <div className={`large-avatar ${toneFor(name)}`}>{name.slice(0, 1).toUpperCase()}</div><div><h2>{settings.displayName}</h2><p>{accountEmail || settings.email}</p><span>通过 ChatGPT 安全登录</span></div><a className="text-button" href="/signout-with-chatgpt?return_to=/">退出登录</a>
+                <div className={`large-avatar ${toneFor(name)}`}>{name.slice(0, 1).toUpperCase()}</div><div><h2>{settings.displayName}</h2><p>单用户模式</p><span>使用私人访问口令登录</span></div><button className="text-button" type="button" onClick={() => void logout()}>退出登录</button>
               </section>
             </form>
           </>
@@ -781,8 +809,47 @@ function LoadingScreen() {
   return <main className="loading-screen"><div className="loading-mark">念</div><p>正在翻开重要的日子…</p><span></span></main>;
 }
 
-function SignInScreen() {
-  return <main className="signin-screen"><section><div className="signin-brand"><span>念</span>念念</div><p className="eyebrow">BIRTHDAY REMINDER</p><h1>记住重要的人，<br />准时送达心意。</h1><p>登录后，你的生日资料会按账号安全保存，并在不同设备之间同步。</p><a href="/signin-with-chatgpt?return_to=/">使用 ChatGPT 账号登录 <span>→</span></a><small>不需要再创建一套密码</small></section><div className="signin-art" aria-hidden="true"><CakeArt /><i>✦</i><b>08 · 26</b></div></main>;
+function UnavailableScreen({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return <main className="loading-screen" role="alert"><div className="loading-mark">念</div><p>{message}</p><button className="secondary-button" type="button" onClick={onRetry}>重新连接</button></main>;
+}
+
+function SignInScreen({ onSignedIn }: { onSignedIn: () => void }) {
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  const signIn = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setMessage("");
+    try {
+      await requestJson("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ password }),
+      });
+      onSignedIn();
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : "登录失败，请检查网络后重试。");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return <main className="signin-screen"><section>
+    <div className="signin-brand"><span>念</span>念念</div>
+    <p className="eyebrow">BIRTHDAY REMINDER</p>
+    <h1>记住重要的人，<br />准时送达心意。</h1>
+    <p>这是你的私人生日提醒。输入访问口令后，资料会在手机与网站间同步。</p>
+    <form className="signin-form" onSubmit={signIn}>
+      <label htmlFor="signin-password">访问口令</label>
+      <input id="signin-password" type="password" autoComplete="current-password" required
+        maxLength={256} placeholder="请输入访问口令" value={password}
+        onChange={(event) => setPassword(event.target.value)} />
+      <button type="submit" disabled={busy}>{busy ? "正在登录…" : "登录念念"}</button>
+    </form>
+    {message && <p className="signin-message" role="status">{message}</p>}
+    <small>登录状态会安全保留 30 天，请勿与他人分享口令。</small>
+  </section><div className="signin-art" aria-hidden="true"><CakeArt /><i>✦</i><b>08 · 26</b></div></main>;
 }
 
 function formatToday() {

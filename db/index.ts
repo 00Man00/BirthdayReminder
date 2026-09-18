@@ -8,6 +8,8 @@ type RuntimeEnv = {
   RESEND_FROM_EMAIL?: string;
   CRON_SECRET?: string;
   EMAIL_MODE?: string;
+  SESSION_SECRET?: string;
+  APP_LOGIN_PASSWORD?: string;
 };
 
 let initializedDatabase: D1Database | null = null;
@@ -124,4 +126,26 @@ const RUNTIME_SCHEMA_SQL = [
   `CREATE UNIQUE INDEX IF NOT EXISTS uniq_notification_occurrence_lead_channel ON notification_log (user_id, person_id, occurrence_date, lead_days, channel)`,
   `CREATE INDEX IF NOT EXISTS idx_notification_retry ON notification_log (status, attempts, updated_at)`,
   `CREATE INDEX IF NOT EXISTS idx_notification_user_created ON notification_log (user_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS app_users (
+    id TEXT PRIMARY KEY NOT NULL,
+    display_name TEXT NOT NULL,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS auth_sessions (
+    id TEXT PRIMARY KEY NOT NULL,
+    user_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    revoked_at TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    last_seen_at TEXT
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS uniq_auth_sessions_token_hash ON auth_sessions (token_hash)`,
+  `CREATE INDEX IF NOT EXISTS idx_auth_sessions_user_expiry ON auth_sessions (user_id, expires_at)`,
+  `CREATE TABLE IF NOT EXISTS auth_rate_limits (
+    key TEXT PRIMARY KEY NOT NULL,
+    window_start TEXT NOT NULL,
+    count INTEGER DEFAULT 0 NOT NULL
+  )`,
 ] as const;
