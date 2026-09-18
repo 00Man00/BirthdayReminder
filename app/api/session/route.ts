@@ -14,7 +14,6 @@ export async function GET(request: Request): Promise<Response> {
       authenticated: true,
       user: {
         displayName: user.displayName,
-        phoneLast4: user.phoneLast4,
       },
       settings: serializeSettings(settings),
       runtime: reminderRuntimeReadiness(getRuntimeEnv()),

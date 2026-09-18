@@ -8,7 +8,6 @@ export async function GET(request: Request): Promise<Response> {
     const user = await requireAppUser(request);
     return noStoreJson({ authenticated: true, user: {
       displayName: user.displayName,
-      phoneLast4: user.phoneLast4,
     } });
   } catch (error) {
     return routeErrorResponse(error);

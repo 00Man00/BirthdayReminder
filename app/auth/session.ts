@@ -7,7 +7,6 @@ export type AppUser = {
   userId: string;
   displayName: string;
   email: string;
-  phoneLast4: string;
 };
 
 export class AppAuthenticationError extends Error {
@@ -30,21 +29,19 @@ export async function getAppUser(request: Request): Promise<AppUser | null> {
   await ensureDatabase();
   const tokenHash = await sha256Hex(token);
   const row = await getD1().prepare(`
-    SELECT u.id AS user_id, u.display_name, u.phone_last4
+    SELECT u.id AS user_id, u.display_name
     FROM auth_sessions s JOIN app_users u ON u.id = s.user_id
     WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ?
     LIMIT 1
   `).bind(tokenHash, new Date().toISOString()).first<{
     user_id: string;
     display_name: string;
-    phone_last4: string;
   }>();
   if (!row) return null;
   return {
     userId: row.user_id,
     displayName: row.display_name,
     email: "",
-    phoneLast4: row.phone_last4,
   };
 }
 

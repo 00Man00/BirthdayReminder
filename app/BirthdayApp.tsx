@@ -162,7 +162,6 @@ export function BirthdayApp() {
   const [view, setView] = useState<View>("overview");
   const [people, setPeople] = useState<Person[]>([]);
   const [settings, setSettings] = useState<UserSettings | null>(null);
-  const [accountPhoneLast4, setAccountPhoneLast4] = useState("");
   const [runtime, setRuntime] = useState<RuntimeReadiness>({
     emailDeliveryConfigured: false,
     reminderJobConfigured: false,
@@ -187,7 +186,7 @@ export function BirthdayApp() {
     try {
       const session = await requestJson<{
         authenticated?: boolean;
-        user?: { phoneLast4?: string };
+        user?: { displayName?: string };
         settings?: Partial<UserSettings>;
         runtime?: Partial<RuntimeReadiness>;
       }>("/api/session");
@@ -196,7 +195,6 @@ export function BirthdayApp() {
         return;
       }
       const source = session.settings ?? {};
-      setAccountPhoneLast4(String(session.user?.phoneLast4 ?? ""));
       setSettings({
         email: String(source.email ?? ""),
         displayName: String(source.displayName ?? source.email ?? "你"),
@@ -392,7 +390,7 @@ export function BirthdayApp() {
         <div className="sidebar-note"><span>✦</span><p>今天也别忘了<br />关心重要的人</p></div>
         <button className="profile" type="button" onClick={() => setView("settings")} aria-label="打开账号设置">
           <span className="avatar">{name.slice(0, 1).toUpperCase()}</span>
-          <span><strong>{name}</strong><small>手机号尾号 {accountPhoneLast4}</small></span><b>···</b>
+          <span><strong>{name}</strong><small>私人生日提醒</small></span><b>···</b>
         </button>
       </aside>
 
@@ -463,7 +461,7 @@ export function BirthdayApp() {
                   <span>{reminderStatus.ready ? "✓" : "!"}</span>
                   <div><strong>{reminderStatus.title}</strong><p>{reminderStatus.detail}</p></div>
                 </div>
-                <label className="field"><span>接收邮箱</span><input type="email" required maxLength={254} autoComplete="email" value={settings.email} onChange={(event) => setSettings({ ...settings, email: event.target.value })} /><small>用于接收生日邮件，和登录手机号分别保存。</small></label>
+                <label className="field"><span>接收邮箱</span><input type="email" required maxLength={254} autoComplete="email" value={settings.email} onChange={(event) => setSettings({ ...settings, email: event.target.value })} /><small>生日提醒会发送到这里，登录口令不会通过邮件传输。</small></label>
                 <div className="field-row">
                   <label className="field"><span>所在时区</span><select value={settings.timezone} onChange={(event) => setSettings({ ...settings, timezone: event.target.value })}><option value="Asia/Shanghai">中国标准时间</option><option value="Asia/Hong_Kong">香港时间</option><option value="Asia/Taipei">台北时间</option><option value="Asia/Singapore">新加坡时间</option><option value="America/Los_Angeles">美国太平洋时间</option><option value="America/New_York">美国东部时间</option><option value="Europe/London">伦敦时间</option></select></label>
                   <label className="field"><span>开始提醒的时间</span><select value={settings.reminderHour} onChange={(event) => setSettings({ ...settings, reminderHour: Number(event.target.value) })}>{Array.from({ length: 24 }, (_, hour) => <option value={hour} key={hour}>{String(hour).padStart(2, "0")}:00</option>)}</select><small>这是最早发送时间；定时检查和邮件投递可能稍晚。</small></label>
@@ -480,7 +478,7 @@ export function BirthdayApp() {
               </section>
 
               <section className="settings-card account-card">
-                <div className={`large-avatar ${toneFor(name)}`}>{name.slice(0, 1).toUpperCase()}</div><div><h2>{settings.displayName}</h2><p>手机号尾号 {accountPhoneLast4}</p><span>通过短信验证码登录</span></div><button className="text-button" type="button" onClick={() => void logout()}>退出登录</button>
+                <div className={`large-avatar ${toneFor(name)}`}>{name.slice(0, 1).toUpperCase()}</div><div><h2>{settings.displayName}</h2><p>单用户模式</p><span>使用私人访问口令登录</span></div><button className="text-button" type="button" onClick={() => void logout()}>退出登录</button>
               </section>
             </form>
           </>
@@ -816,50 +814,22 @@ function UnavailableScreen({ message, onRetry }: { message: string; onRetry: () 
 }
 
 function SignInScreen({ onSignedIn }: { onSignedIn: () => void }) {
-  const [phone, setPhone] = useState("");
-  const [code, setCode] = useState("");
-  const [step, setStep] = useState<"phone" | "code">("phone");
-  const [remaining, setRemaining] = useState(0);
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
-  useEffect(() => {
-    if (remaining <= 0) return;
-    const timer = window.setTimeout(() => setRemaining(remaining - 1), 1000);
-    return () => window.clearTimeout(timer);
-  }, [remaining]);
-
-  const sendCode = async (event?: FormEvent) => {
-    event?.preventDefault();
-    setBusy(true);
-    setMessage("");
-    try {
-      await requestJson("/api/auth/request-code", {
-        method: "POST",
-        body: JSON.stringify({ phone }),
-      });
-      setStep("code");
-      setRemaining(60);
-      setMessage("如果手机号已获授权，验证码会在几分钟内送达。");
-    } catch (caught) {
-      setMessage(caught instanceof Error ? caught.message : "验证码发送失败，请检查网络后重试。");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const submitCode = async (event: FormEvent) => {
+  const signIn = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setMessage("");
     try {
-      await requestJson("/api/auth/verify-code", {
+      await requestJson("/api/auth/login", {
         method: "POST",
-        body: JSON.stringify({ phone, code }),
+        body: JSON.stringify({ password }),
       });
       onSignedIn();
     } catch (caught) {
-      setMessage(caught instanceof Error ? caught.message : "验证码无效或已过期。");
+      setMessage(caught instanceof Error ? caught.message : "登录失败，请检查网络后重试。");
     } finally {
       setBusy(false);
     }
@@ -869,27 +839,16 @@ function SignInScreen({ onSignedIn }: { onSignedIn: () => void }) {
     <div className="signin-brand"><span>念</span>念念</div>
     <p className="eyebrow">BIRTHDAY REMINDER</p>
     <h1>记住重要的人，<br />准时送达心意。</h1>
-    <p>登录后，你的生日资料会按账号安全保存，并在不同设备之间同步。</p>
-    {step === "phone" ? <form className="signin-form" onSubmit={sendCode}>
-      <label htmlFor="signin-phone">中国大陆手机号</label>
-      <input id="signin-phone" type="tel" inputMode="tel" autoComplete="tel" required
-        placeholder="请输入手机号" value={phone} onChange={(event) => setPhone(event.target.value)} />
-      <button type="submit" disabled={busy}>{busy ? "正在发送…" : "发送验证码"}</button>
-    </form> : <form className="signin-form" onSubmit={submitCode}>
-      <label htmlFor="signin-code">短信验证码</label>
-      <input id="signin-code" type="text" inputMode="numeric" autoComplete="one-time-code"
-        pattern="[0-9]{6}" maxLength={6} required placeholder="6 位验证码" value={code}
-        onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} />
-      <button type="submit" disabled={busy}>{busy ? "正在验证…" : "登录念念"}</button>
-      <div className="signin-secondary">
-        <button type="button" onClick={() => { setStep("phone"); setCode(""); setMessage(""); }}>更换手机号</button>
-        <button type="button" disabled={busy || remaining > 0} onClick={() => void sendCode()}>
-          {remaining > 0 ? `${remaining} 秒后重发` : "重新发送"}
-        </button>
-      </div>
-    </form>}
+    <p>这是你的私人生日提醒。输入访问口令后，资料会在手机与网站间同步。</p>
+    <form className="signin-form" onSubmit={signIn}>
+      <label htmlFor="signin-password">访问口令</label>
+      <input id="signin-password" type="password" autoComplete="current-password" required
+        maxLength={256} placeholder="请输入访问口令" value={password}
+        onChange={(event) => setPassword(event.target.value)} />
+      <button type="submit" disabled={busy}>{busy ? "正在登录…" : "登录念念"}</button>
+    </form>
     {message && <p className="signin-message" role="status">{message}</p>}
-    <small>验证码仅用于登录，有效期 5 分钟。</small>
+    <small>登录状态会安全保留 30 天，请勿与他人分享口令。</small>
   </section><div className="signin-art" aria-hidden="true"><CakeArt /><i>✦</i><b>08 · 26</b></div></main>;
 }
 
