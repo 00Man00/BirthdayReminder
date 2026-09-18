@@ -23,4 +23,5 @@ CREATE TABLE `auth_sessions` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `uniq_auth_sessions_token_hash` ON `auth_sessions` (`token_hash`);--> statement-breakpoint
-CREATE INDEX `idx_auth_sessions_user_expiry` ON `auth_sessions` (`user_id`,`expires_at`);
+CREATE INDEX `idx_auth_sessions_user_expiry` ON `auth_sessions` (`user_id`,`expires_at`);--> statement-breakpoint
+UPDATE `user_settings` SET `enabled` = 0;
