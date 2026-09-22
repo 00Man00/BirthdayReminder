@@ -1,9 +1,9 @@
 package com.manleo.niannian;
 
 import android.app.AlarmManager;
-import android.app.JobInfo;
-import android.app.JobScheduler;
 import android.app.PendingIntent;
+import android.app.job.JobInfo;
+import android.app.job.JobScheduler;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -77,3 +77,4 @@ final class ReminderScheduler {
         return Objects.hash(personId, date, leadDays) & 0x7fffffff;
     }
 }
+
