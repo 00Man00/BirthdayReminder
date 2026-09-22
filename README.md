@@ -5,7 +5,7 @@
 > 仓库：`00Man00/BirthdayReminder`  
 > 技术栈：Vinext / React、Cloudflare D1、OpenAI Sites、Resend、GitHub Actions
 
-> Android 与单用户口令登录代码正在新分支开发，现有生产 Site 尚未迁移。部署前务必按 [Android 实施说明](docs/ANDROID_APP_IMPLEMENTATION.md)备份并核对原有资料。
+> 中国大陆 Android 正式方案位于 `codex/android-offline-mainland`：联系人和提醒保存在手机本地，不访问 `chatgpt.site`，无需梯子。详见 [Android 实施说明](docs/ANDROID_APP_IMPLEMENTATION.md)。现有网页部署作为历史版本保留。
 
 ## 能做什么
 
@@ -19,6 +19,7 @@
 - 接收邮箱保存在 D1 中；首次登录后设置邮箱并开启提醒。
 - 支持 JSON 导入和导出，适合备份、换电脑或迁移到新部署。
 - 部署后可在浏览器和 Android APK 中访问，登录后看到同一份数据。
+- Android 离线版无需登录或服务器；可导入网站 JSON，并通过本地通知及自己的 QQ/163 邮箱 SMTP 提醒。
 
 ## 开始之前
 

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - codex/android-apk-auth
+      - codex/android-offline-mainland
   workflow_dispatch:
 
 permissions:
@@ -27,9 +28,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.13'
-      - name: Build installable debug APK
+      - name: Test and build installable debug APK
         working-directory: android
-        run: gradle --no-daemon :app:assembleDebug
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - uses: actions/upload-artifact@v7
         with:
           path: android/app/build/outputs/apk/debug/app-debug.apk

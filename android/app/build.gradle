@@ -10,13 +10,8 @@ android {
         applicationId "com.manleo.niannian"
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName "0.1.0"
-        buildConfigField "String", "SITE_URL", '"https://niannian-birthday-reminder-00man00-v2.man-leo-man-leo-man.chatgpt.site"'
-    }
-
-    buildFeatures {
-        buildConfig true
+        versionCode 2
+        versionName "0.2.0"
     }
 
     buildTypes {
@@ -29,4 +24,13 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+}
+
+dependencies {
+    implementation "cn.6tail:lunar:1.7.7"
+    testImplementation "junit:junit:4.13.2"
 }
