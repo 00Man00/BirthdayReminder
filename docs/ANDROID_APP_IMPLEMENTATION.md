@@ -20,10 +20,20 @@ Android 工程使用 Android Gradle Plugin 8.13.2、Gradle 8.13、JDK 17、Andro
 
 ```bash
 cd android
-gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
 ```
 
-GitHub 工作流 `.github/workflows/android-apk.yml` 会执行相同测试并上传 `app-debug.apk`。
+GitHub 工作流 `.github/workflows/android-apk.yml` 会执行相同测试，并分别上传 `app-debug.apk` 与 `app-release-unsigned.apk`。未签名 Release 包只用于本地签名，不能直接安装。
+
+## 正式版签名
+
+长期使用的 Release 密钥已经在本机生成，并保存在 Git 忽略的 `backups/signing/` 目录中。密钥和凭据不会上传到 GitHub。正式安装包使用 APK Signature Scheme v2、v3 签名，签名证书 SHA-256 为：
+
+```text
+46:8C:46:8A:E0:20:33:3E:BE:37:2B:CB:21:E7:88:34:55:55:1C:3A:19:84:BE:DE:5B:B5:06:AC:21:94:B1:66
+```
+
+以后发布更新时必须继续使用同一个 `.p12` 密钥，否则 Android 无法覆盖安装并保留应用数据。请把 `backups/signing/niannian-release.p12` 和 `backups/signing/niannian-release-credentials.txt` 一起备份到安全位置，不要只保留其中一个文件。
 
 ## 首次使用
 
