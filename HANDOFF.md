@@ -1,242 +1,270 @@
-# BirthdayReminder / 念念 — AI 接手文档
+# 念念 BirthdayReminder — Android 离线版交接文档
 
-更新日期：2026-09-15
-工作目录：`E:\my_project\BirthdayReminder`
-目标仓库：`https://github.com/00Man00/BirthdayReminder.git`
+更新日期：2026-09-26  
+工作目录：`E:\my_project\BirthdayReminder`  
+GitHub：`00Man00/BirthdayReminder`  
+当前开发分支：`codex/android-offline-mainland`  
+当前 PR：<https://github.com/00Man00/BirthdayReminder/pull/2>（Draft，尚未合并）
 
-## 1. 项目背景
+> 新对话接手时，请先完整阅读本文件和 `docs/ANDROID_APP_IMPLEMENTATION.md`。当前重点是继续改进 Android 离线版，不要重新采用 `chatgpt.site` WebView 方案。
 
-用户希望得到一个无需每天打开、能自动通过邮件提醒生日的跨设备工具。核心需求如下：
+## 1. 用户的最终目标
 
-1. 添加、编辑、删除联系人。
-2. 联系人字段包括姓名、关系、生日、公历/新历或农历、闰月规则、备注等。
-3. 可按联系人配置多个提醒节点，例如提前 7 天购买礼物、生日当天再次提醒。
-4. 后台定期自动检查并发邮件，不依赖用户每天登录。
-5. 每年自动计算下一次生日，公历、农历、闰月和跨年都不能要求人工更新。
-6. 可在其他电脑或设备上使用，支持备份、导入和迁移。
-7. 尽可能提供账号功能，让不同用户的数据彼此隔离。
+用户只打算自己使用，目标是一个长期可用的 Android 生日提醒软件：
 
-产品名称确定为「念念」，主文案为“记住重要的人，准时送达心意”。
+- 在中国大陆普通网络下可打开、可编辑资料，不需要梯子。
+- 不依赖被大陆网络拦截的 `chatgpt.site`。
+- 不使用付费短信、付费邮件 API 或手机号验证码。
+- 在手机本地保存朋友、家人的生日资料。
+- 支持公历、农历、闰月、小月、2 月 29 日等规则。
+- 在设定日期通过 Android 系统通知提醒。
+- 可选地通过用户自己的 QQ/163 邮箱 SMTP 发邮件提醒。
+- 支持 JSON 导入导出，换手机时能够迁移。
 
-## 2. 已选择的技术方案
+不需要多用户系统、短信登录、云同步或应用商店发布。当前优先级是：可靠、免费、易用、能在用户自己的安卓手机长期运行。
 
-- 前端与服务端：TypeScript、React、Vinext。
-- 托管目标：OpenAI Sites / Cloudflare Workers 兼容构建。
-- 数据库：Cloudflare D1，逻辑绑定名为 `DB`。
-- 账号：Sites 提供的 Sign in with ChatGPT；服务端以 `oai-authenticated-user-id` 隔离数据。
-- 农历转换：锁定 `tyme4ts@1.5.2`，不自研农历算法。
-- 邮件：通过 Resend HTTPS API 发送，运行时变量为 `RESEND_API_KEY`、`RESEND_FROM_EMAIL`。
-- 后台调度：GitHub Actions 每小时调用受 `CRON_SECRET` 保护的 `/api/jobs/reminders`。
-- 迁移：Drizzle schema 与 SQL migration。
-- 跨设备：同一 Site 登录同一账号自动同步；跨 Site 使用 JSON 导出/导入。
-- 本地可移植预览：Docker Compose + 本地 Wrangler/D1 状态卷。
+## 2. 为什么改成离线 Android
 
-## 3. 已完成的内容
+项目最初是 Vinext/React + D1 + OpenAI Sites + Resend 的网页应用，后来又做过加载 Sites 地址的 WebView APK。用户在中国大陆手机网络和 Chrome 中访问 `chatgpt.site` 时均被 Cloudflare 拦截，开启梯子后才可能访问。
 
-### 3.1 页面与交互
+因此当前分支已把 APK 改成真正的原生离线应用：
 
-- 响应式中文界面，包含概览、联系人、提醒计划、设置。
-- 添加/编辑联系人弹窗。
-- 公历与农历切换。
-- 农历闰月策略、小月策略、公历 2 月 29 日策略。
-- `[7, 0]` 等多提醒节点配置。
-- 联系人搜索、关系筛选、删除确认。
-- 邮件设置、测试邮件入口。
-- JSON 导出与导入入口。
-- ChatGPT 登录和退出入口。
-- PWA manifest 与移动端布局。
+- APK 不加载远程网页。
+- 查看、添加、编辑、删除联系人不需要网络。
+- 生日计算、提醒计划和系统通知均在手机上完成。
+- 只有发送邮件时需要普通互联网连接。
+- 邮件由用户自己的国内邮箱 SMTP 发送，不经过 Resend 或项目服务器。
 
-主要文件：
+历史网页代码仍保留在仓库中，但不是当前 Android 正式方案。不要为了复用网页 UI 又把 APK 改回远程 WebView。
 
-- `app/BirthdayApp.tsx`
-- `app/page.tsx`
-- `app/layout.tsx`
-- `app/globals.css`
+## 3. 当前已经完成的 Android 功能
 
-### 3.2 数据与 API
+- 原生 Java/Android SDK 界面，无 Compose、无远程网页。
+- SQLite 本地联系人、设置和发送记录。
+- 添加、编辑、删除联系人。
+- 公历和农历生日计算。
+- 农历闰月、小月处理策略。
+- 公历 2 月 29 日处理策略。
+- 每个人独立的提前提醒节点，例如 `7,0`。
+- AlarmManager 本地提醒。
+- Android 系统通知。
+- 手机重启、时间或时区变化后重新安排提醒。
+- JobScheduler 等待网络后发送 SMTP 邮件，并在失败时退避重试。
+- QQ 邮箱、163 邮箱和自定义 SSL SMTP。
+- SMTP 授权码通过 Android Keystore + AES-GCM 加密保存在本机。
+- 授权码不会写入 SQLite、日志、Git 或 JSON 备份。
+- 与原网站 `schemaVersion: 1` 兼容的 JSON 导入导出。
+- 固定 Release 密钥签名，后续版本可以覆盖安装并保留数据。
 
-- D1 数据表：
-  - `user_settings`
-  - `people`
-  - `notification_log`
-- 所有联系人读写均带 `user_id` 所有权条件。
-- 已实现 API：
-  - `GET/POST /api/people`
-  - `GET/PUT/DELETE /api/people/[id]`
-  - `GET /api/session`
-  - `GET/PUT /api/settings`
-  - `GET /api/export`
-  - `POST /api/import`
-  - `POST /api/test-email`
-  - `POST /api/jobs/reminders`
-- 本地开发环境仅在 `localhost` 且 `NODE_ENV=development` 时使用固定开发身份；生产环境不会启用。
-- 备份导入不接受外部文件携带的 ID 或所有者字段，会生成新 ID 并绑定当前用户。
+## 4. 用户刚刚完成的真机验证
 
-主要文件：
+2026-09-26，用户已在正式 APK 中完成 QQ SMTP 配置，并确认：
 
-- `db/schema.ts`
-- `db/index.ts`
-- `lib/birthday.ts`
-- `lib/people.ts`
-- `lib/users.ts`
-- `lib/email.ts`
-- `lib/reminders.ts`
-- `app/api/**`
+- QQ 邮箱 SMTP 联通成功。
+- 可以使用自己的 QQ 邮箱给自己发送“念念测试邮件”。
 
-### 3.3 生日与提醒逻辑
+这只证明了手动测试邮件链路。以下项目仍需要后续真机验收：
 
-- 公历普通生日和跨年。
-- 2 月 29 日三种策略：2 月 28 日、3 月 1 日、仅闰年。
-- 农历普通月份与闰月分离。
-- 闰月生日三种策略：有同名闰月优先、每年普通同月、仅同名闰月年份。
-- 农历三十遇小月：月末、下月初一、跳过当年。
-- 按用户时区计算本地日期。
-- 提前提醒和当天提醒分别使用独立唯一键，不会互相覆盖。
-- `notification_log` 与 Resend `Idempotency-Key` 共同降低重复发送风险。
-- 计划任务延迟到提醒小时以后仍可发送；漏跑一天可在次日补发并修正邮件文案，超过一天不自动追补。成功记录不会重复发送，失败最多重试 3 次。
+- 到实际提醒时间后，系统通知是否准时出现。
+- 到实际提醒时间后，后台邮件是否自动发送。
+- 锁屏、强制结束界面或长时间不打开应用后的行为。
+- 手机重启后提醒是否恢复。
+- 关闭网络时本地通知是否正常，恢复网络后邮件是否重试。
+- 手机厂商省电策略是否限制后台任务。
 
-### 3.4 交付与运维资料
+## 5. 当前界面已知需要改进
 
-- 中文 `README.md`。
-- `.env.example`。
-- GitHub Actions 定时任务。
-- Dockerfile 与 `docker-compose.yml`。
-- `docs/OPERATIONS.md`。
-- `docs/wrangler.local.jsonc`。
-- MIT License。
-- `.gitignore` 已排除依赖、构建产物、本地 D1、日志、备份和真实环境变量。
+用户明确表示 App 还有很多地方需要修改，但尚未在本对话逐项列出。下一段对话应先让用户描述最影响使用的页面或流程，再分批改动。
 
-## 4. 当前状态与已知问题
+已经明确暴露的体验问题：
 
-这是一个“迁移、私有部署、真实邮件和外部调度均已接通”的版本。旧 Site 曾成功发布，但当前账号已无法访问，不能再作为可用生产部署；生产使用下方记录的新私有 Site。
+- 邮箱设置页直接显示“发件邮箱”“SMTP 授权码”等术语，首次使用不够直观。
+- 用户不知道网页端为何不需要 SMTP，而离线版需要。
+- QQ 邮箱应提供更明确的引导：发件邮箱可与收件邮箱相同，授权码不是登录密码。
+- 可以考虑增加首次使用向导、QQ/163 获取授权码说明、字段示例和更清楚的测试/保存状态。
+- 当前主要界面集中在一个原生 `MainActivity` 中，继续增加功能前可能需要适度拆分，避免单文件持续膨胀。
 
-### 4.0 旧 Site 失联与迁移记录
+不要把上述建议当成用户已经确认的完整改版需求。下一对话应根据用户实际反馈确定顺序。
 
-- 旧正式地址：<https://niannian-birthday-reminder-00man00.nhubao6n6.chatgpt.site>。
-- 旧 Sites `project_id`：`appgprj_6a9143ef214881919ec3fb0dc6fd4678`。
-- 2026-09-09 使用当前账号复核旧 `project_id`，Sites 返回 `project_not_found`（HTTP 404）；网页端与 Codex 桌面端的 Sites 列表也均为空，旧网址不可访问。
-- 用户确认旧站没有需要恢复的生产联系人数据，并授权在复核失败后只创建一个新的 owner-only 私有 Site，继续使用现有应用源码和新的 D1 `DB` 绑定。
-- 不再对旧项目重试，不将旧 `project_id` 当作可恢复资源。旧网址和旧项目 ID 仅作为迁移历史保留。
+## 6. 关键源码
 
-### 4.0.1 新 Site 迁移状态
+Android 工程位于 `android/`。
 
-- 新 Sites `project_id`：`appgprj_6aa0b2e889ec81918a8f9362ffee7d55`。
-- 新 Site 正式地址：<https://niannian-birthday-reminder-00man00-v2.man-leo-man-leo-man.chatgpt.site>。
-- 新项目已于 2026-09-09 创建，继续使用 D1 逻辑绑定 `DB`，R2 保持未启用。
-- 2026-09-15 Sites 版本 4 已成功发布，运行时环境修订号为 6；应用源码提交为 `10f155545e8ec22a416e1acf3a03de5f0b54349a`。后续源码更改仍须在验证、推送准确的 `main` 提交后再发布为新的私有生产版本。
-- 访问范围保持 `custom` owner-only：仅当前所有者账号可访问，无共享用户、外部访客或群组。
+- `android/app/src/main/java/com/manleo/niannian/MainActivity.java`
+  - 原生界面、联系人表单、提醒设置、SMTP 设置、导入导出入口。
+- `BirthdayDatabase.java`
+  - SQLite 数据和设置。
+- `BirthdayCalculator.java`
+  - 公历、农历和下一次生日计算。
+- `ReminderScheduler.java`
+  - AlarmManager 调度。
+- `ReminderReceiver.java`
+  - 提醒触发、系统通知及邮件任务入口。
+- `EmailJobService.java`
+  - JobScheduler 邮件发送和重试。
+- `SmtpClient.java`
+  - SSL SMTP 协议实现。
+- `SecretStore.java`
+  - Android Keystore 加密保存 SMTP 授权码。
+- `BackupManager.java`
+  - JSON 导入导出。
+- `BootReceiver.java`
+  - 重启及时间变化后恢复提醒。
+- `AppSettings.java`、`Person.java`
+  - 设置与联系人模型。
+- `android/app/src/test/java/com/manleo/niannian/BirthdayCalculatorTest.java`
+  - 生日日期单元测试。
+- `android/app/src/main/AndroidManifest.xml`
+  - 权限、Receiver、Service 声明。
+- `.github/workflows/android-apk.yml`
+  - Android 测试、Debug 和未签名 Release 构建。
+- `docs/ANDROID_APP_IMPLEMENTATION.md`
+  - Android 实施和验收说明。
 
-### 4.1 已完成的验证
+## 7. 版本、构建与验证结果
 
-- `npx tsc --noEmit` 已通过。
-- `npm run lint` 已通过，无错误或警告。
-- `npm test` 已通过；现有 17 项核心测试覆盖公历跨年、2 月 29 日三种策略、2020 闰四月、2023 闰二月、农历小月三种策略、提前 7 天跨年、一天内漏跑补发、提醒幂等键、恒定时间密钥比较、邮件 HTML 转义、CSV 公式防护、生产元数据与提醒收件邮箱校验。
-- `npm test` 内含的 `npm run build` 已通过，所有页面和 API 路由均产出 Cloudflare Worker 兼容构建。
-- 本地页面返回 HTTP 200。
-- 本地 D1 真实链路已验证：session → 创建公历/农历人物 → 编辑 → 导出 → 导入 → 未授权任务返回 401 → console 邮件 → 重复执行不重复发送 → 精确清理测试数据。
-- 端到端验证结束后，本地联系人恢复为 0；临时人物均按创建时返回的 UUID 删除。
-- Drizzle 首个迁移保存在 `drizzle/0000_tiny_monster_badoon.sql`。
-- 已使用真实 ChatGPT 账号登录生产站点；测试联系人刷新后仍存在，证明生产 D1 持久化正常；验收完成并获得用户确认后已删除该测试联系人，再次刷新仍为 0。
-- 提醒收件邮箱可与 ChatGPT 登录邮箱分开配置，当前生产设置已保存用户指定的 QQ 收件邮箱，并在重新加载后仍显示该值。
-- `POST /api/test-email` 返回 HTTP 200，Resend 已接受真实测试邮件；用户确认 2026-09-10 上午的提醒邮件已实际送达。
-- GitHub Actions #77 首次手动扫描结果为 `due=1, sent=1, skipped=0`；#78 在数分钟内再次扫描为 `due=1, sent=0, skipped=1`，证明去重有效。
-- SIWC bypass token 安全轮换并更新 GitHub Secret 后，Actions #80 再次成功，结果仍为 `due=1, sent=0, skipped=1`。
-- 后续计划运行 Actions #81 成功，结果为 `due=1, sent=0, skipped=1`；超过一小时仍未重复发送，定时调度与去重均通过线上验收。
+当前 Android 版本：
 
-### 4.2 本轮修复
+- `applicationId`: `com.manleo.niannian`
+- `versionCode`: `2`
+- `versionName`: `0.2.0`
+- `minSdk`: `26`（Android 8.0）
+- `targetSdk`: `35`
+- `compileSdk`: `36`
+- Android Gradle Plugin：`8.13.2`
+- Gradle：`8.13`
+- 农历库：`cn.6tail:lunar:1.7.7`
 
-- `PersonModal` 已改为可维护的多行 JSX，不再修改 props，并补全 label/control 关联、按钮 pressed 状态和字段 ID。
-- 首次加载不再在 effect 主体中同步触发级联状态更新。
-- 邮件模板与提醒日期判断拆成无数据库依赖的纯逻辑模块，便于单元测试。
-- 修复过期提前提醒：生日当天只触发当天节点，不会再补发一封文案仍写着“还有 7 天”的错误邮件。
-- 已生成并接入 `public/og.png` 品牌分享卡，Open Graph 与 X 元数据均引用该资源。
-- 首页和设置页现在根据服务端返回的粗粒度运行状态显示“邮件服务待配置”“定时任务待配置”或“已就绪”，不会再在生产环境尚未接通邮件时误报“正在守候”；响应不会暴露任何密钥值。
-- GitHub Actions 缺少 `SITE_URL`、`CRON_SECRET` 或私有站点的 `SITES_BYPASS_TOKEN` 时会安全暂停并成功结束，不再每小时制造一封 FAIL 通知；配置齐全后，真实网络、认证、接口或扫描失败仍会被正确标记为失败。
-- 此前新增运行状态与工作流回归测试，当时共 13 项逻辑/安全测试。
-- 提醒收件邮箱不再被每次登录时的 ChatGPT 账号邮箱覆盖；`user_settings.email` 现在由用户独立维护并保存在 D1。
-- 登录身份邮箱与提醒收件邮箱已在 `/api/session` 和前端状态中明确分离，同时补充邮箱规范化与校验测试；当时共 14 项逻辑/安全测试。
-- 2026-09-14 安全与准点性改进：北京时间 09 点增加检查机会，前一天漏跑的节点可补发；邮件不再把延迟提醒误写成“今天/还有 7 天”。设置页明确说明开始时间并非到达保证。导入与任务请求增加体积限制，CSV 导出防止公式执行，任务模拟开关仅在明确的开发环境启用；测试邮件按账号限制为每分钟一次。
-- 已升级 React RSC、Vinext、Vite、Cloudflare 插件与 Wrangler 至兼容的安全版本；生产依赖审计为 0 项已知告警。完整开发依赖审计仍有 4 项中危告警，来自 `drizzle-kit` 的旧版 `esbuild` 链，未强制降级破坏迁移工具。
+已完成验证：
 
-### 4.3 最终线上验收状态
+- Web 侧原有测试：20 项通过，生产构建通过。
+- Android 日期测试：5 项通过。
+- GitHub Actions 构建 #8 成功：
+  <https://github.com/00Man00/BirthdayReminder/actions/runs/36236282747>
+- Debug APK 与未签名 Release APK 均成功生成。
+- 正式 APK 使用固定本地密钥完成 APK Signature Scheme v2/v3 签名。
+- 使用 Google `apksig 8.13.2` 验证通过。
+- 解压扫描最终 APK 的全部 ZIP 条目，未发现 `chatgpt.site` 或旧 Sites 地址。
 
-- Sites 已配置 `EMAIL_MODE=resend`、Secret `RESEND_API_KEY`、`RESEND_FROM_EMAIL` 与 Secret `CRON_SECRET`；GitHub Actions 已配置 `SITE_URL`、同值 `CRON_SECRET` 与当前 `SITES_BYPASS_TOKEN`。任何秘密值均未写入仓库或本文档。
-- Resend 已完成真实投递；用户确认收件箱收到上午首次提醒。晚间没有重复邮件是去重逻辑按预期工作的结果。
-- 生产 D1 中早期的“部署验收测试”联系人已在用户确认后删除，当时刷新后的联系人列表为 0；用户后续自行添加了新的测试联系人，不得假定当前列表仍为空或擅自删除。
-- Actions #79 曾在 bypass token 安全轮换窗口内因旧令牌返回 HTTP 401；GitHub Secret 随后已更新，#80 手动运行和 #81 后续计划运行均已成功。
-- 新 Site 保持 owner-only 私有访问，GitHub 仓库保持 private；历史部署配置已接通。用户后续新增的联系人应当保留。
-
-### 4.4 历史发布与当前仓库状态
-
-- 旧 Sites 版本：1（历史记录；项目现已不可访问）。
-- 旧发布状态：曾为 `succeeded`。
-- 旧正式地址：<https://niannian-birthday-reminder-00man00.nhubao6n6.chatgpt.site>（现不可访问）。
-- 旧访问范围：owner-only 私有站点。
-- 旧部署源码提交：`b3cb01c34362184e5b444324bd288d8056bfb864`。
-- 当前已发布功能源码提交为 `10f155545e8ec22a416e1acf3a03de5f0b54349a`（`Improve reminder reliability and harden APIs`）；后续验收记录提交若仅为文档变更，也必须让生产部署与 GitHub `main` 的准确完整 SHA 一致。
-
-### 4.5 分享卡片
-
-Sites 规范要求的品牌分享卡已经生成并保存为 `public/og.png`，中文文案为“念念 / 记住重要的人，准时送达心意。”，未包含任何用户资料。`app/layout.tsx` 已设置 Open Graph 与 X 图片元数据。
-
-### 4.6 自动邮件的外部依赖
-
-源码已经包含邮件发送和调度入口，但真正发信还需要部署者提供：
-
-- Resend API Key。
-- 已验证域名下的发件地址。
-- 至少 24 字符的 `CRON_SECRET`。
-- GitHub Actions 的 `SITE_URL` 与同一个 `CRON_SECRET`。
-- 私有 Sites 还需要用户明确要求生成 SIWC bypass token，再保存为 GitHub Secret `SITES_BYPASS_TOKEN`。
-
-当前 `onboarding@resend.dev` 仅适合给 Resend 账号绑定邮箱发送测试邮件；其他收件人需要用户自行验证可控制的发信域名，不能把现有单邮箱测试宣称为多用户邮件可用。
-
-不要把这些值写入仓库。
-
-## 5. 下一位 AI 建议按此顺序继续
-
-1. 复用 `.openai/hosting.json` 中已有的 `project_id`，不要再次调用 `create_site`。
-2. 不要要求用户在聊天中粘贴任何 API Key、Cron Secret 或 bypass token，也不要读取或打印已有秘密值。
-3. 早期验收结束时生产联系人列表为空，但用户后续自行新增了测试联系人；不要擅自删除、修改联系人或发送额外测试邮件。
-4. 正常运维时检查最近一次计划任务即可；#80 和 #81 已证明轮换后的 bypass token、定时调用和去重正常。
-5. 北京时间 09:00 是最早允许发送的时间；GitHub 首个计划检查在 09:05，实际运行和收件可能延迟。不要对外承诺 09:00 整送达。
-6. 后续源码改动仍须先完成 `npm run lint`、`npx tsc --noEmit --incremental false`、`npm test`，再提交、推送、打包和部署准确提交。
-
-## 6. 安全边界
-
-- 绝不提交 `.env`、`.env.local`、`.dev.vars`、API Key、Cron Secret、SIWC bypass token。
-- 生产 API 不能使用本地开发身份。
-- 每条联系人查询/更新/删除都必须带当前 `user_id`。
-- 定时任务响应只能返回统计数字，不能返回姓名、生日或邮箱。
-- 导出 JSON 含隐私数据，不应放进仓库。
-- 不要使用 force push，不要覆盖远程已有历史。
-- 若目标 GitHub 仓库非空，先拉取并检查冲突，再决定合并方式。
-
-## 7. 当前关键命令
-
-```powershell
-npm ci
-npx tsc --noEmit
-npm run lint
-npm test
-npm run dev
-npm run build
-npm run db:generate
-```
-
-本地迁移参考：
-
-```powershell
-npx wrangler d1 migrations apply DB --local --persist-to .wrangler/state --config docs/wrangler.local.jsonc
-```
-
-## 8. 接手原则
-
-优先保证以下真实链路，而不是继续增加界面功能：
+正式 APK SHA-256：
 
 ```text
-账号登录 → 保存联系人 → 计算下一次公历/农历生日
-        → 命中提前/当天提醒 → 幂等发邮件 → 自动计算下一年
+77A4423D662DCE5BD15B00A7527BA8EDBECFC6011B8037801F405C15F1B6CC8D
 ```
 
-完成标准是：静态检查和测试通过、本地链路验证通过、部署成功，并且清楚区分“代码已支持邮件”和“真实邮件凭据已配置”。
+签名证书 SHA-256：
+
+```text
+46:8C:46:8A:E0:20:33:3E:BE:37:2B:CB:21:E7:88:34:55:55:1C:3A:19:84:BE:DE:5B:B5:06:AC:21:94:B1:66
+```
+
+## 8. 本地交付文件
+
+最终用户安装目录：
+
+```text
+E:\my_project\BirthdayReminder\backups\install\
+```
+
+其中只保留：
+
+- `niannian-offline-v0.2.0-release.apk`：正式签名 APK。
+- `niannian-data-backup.json`：从原网站导出的 `schemaVersion: 1` 数据，目前包含 1 个人物。
+- `安装说明.txt`：首次安装和配置说明。
+
+Debug、未签名 APK 和旧下载副本已移到：
+
+```text
+E:\my_project\BirthdayReminder\backups\build-artifacts\
+```
+
+## 9. Release 签名密钥
+
+签名文件只保存在本机，整个 `backups/` 目录受 `.gitignore` 排除：
+
+```text
+backups/signing/niannian-release.p12
+backups/signing/niannian-release-credentials.txt
+backups/signing/niannian-release-certificate.txt
+```
+
+严格规则：
+
+- 不要读取、打印、复制到聊天或提交凭据文件中的密码。
+- 不要把 `.p12`、credentials、用户 JSON、APK 上传到 Git 仓库。
+- 后续正式 APK 必须继续使用同一个 `.p12` 签名。
+- 发布更新时递增 `versionCode`，否则 Android 可能拒绝覆盖安装。
+- 丢失密钥后无法用新签名覆盖安装现有 App，同时保留原 App 数据。
+
+旧 WebView/Debug APK 与当前 Release APK 的签名不同，所以从旧版迁移到 `0.2.0` 时需要先卸载旧版。以后只要保持当前 Release 密钥，升级不再需要卸载。
+
+## 10. Git 与 PR 状态
+
+远程工作通过新分支和 Draft PR 进行，没有合并到 `main`：
+
+- 分支：`codex/android-offline-mainland`
+- PR：<https://github.com/00Man00/BirthdayReminder/pull/2>
+- 远程已知 HEAD：`19ed2c234acfcaaa1458ea4b9fa9f81675178d1f`
+- 本地 HEAD：`cf42997`（内容包含相同的构建工作流和签名文档）
+
+注意：本机到 GitHub 的 Git HTTPS 连接曾间歇性失败，因此有两次修改通过 GitHub connector 直接提交。远程包含 connector 生成的等价提交，导致本地与远程提交历史 SHA 不完全相同；本地 `origin/...` 跟踪引用也可能陈旧并显示 `ahead 2`。
+
+下一次开始写代码前：
+
+1. 先执行 `git status`，保护所有现有本地文件。
+2. 网络恢复后执行 `git fetch origin codex/android-offline-mainland`。
+3. 比较本地、远程内容和提交图后再同步。
+4. 不要 force push，不要为了对齐 SHA 丢弃未检查的文件。
+5. 如果同步容易混乱，优先从远程分支创建新的受管 worktree，再开展下一批修改。
+
+## 11. 邮件配置现状
+
+备份中的提醒收件地址是 QQ 邮箱。App 的 QQ 设置应为：
+
+```text
+SMTP host: smtp.qq.com
+端口: 465
+发件邮箱: 用户完整的 QQ 邮箱
+SMTP 授权码: QQ 邮箱开启 IMAP/SMTP 后生成的授权码
+收件邮箱: 可以与发件邮箱相同
+```
+
+用户已经自行填写并测试成功。不要要求用户在聊天中粘贴邮箱授权码。
+
+网页端过去由服务器和 Resend 代发邮件，所以用户不需要 SMTP。离线版为了免费、无梯子和不依赖项目服务器，改为手机使用用户自己的邮箱发送。
+
+## 12. 历史网页提醒
+
+旧网页/Sites 部署和服务器邮件提醒作为迁移保险仍可能处于启用状态。用户刚确认的是离线 App 的手动 SMTP 测试，尚未确认一次真实的定时生日提醒完整触发。
+
+在关闭旧线上提醒前应先完成一次离线版定时提醒验收。确认系统通知和自动 SMTP 邮件都正常后，再处理旧提醒，以免出现：
+
+- 过早关闭导致漏提醒；或
+- 两套系统同时运行导致重复邮件。
+
+不要未经核对就删除线上联系人、D1 数据、Secrets 或工作流。
+
+## 13. 下一段对话建议流程
+
+1. 读取本文件和 `docs/ANDROID_APP_IMPLEMENTATION.md`。
+2. 查看当前分支、PR 和工作区状态，不要直接切换或重置。
+3. 请用户按影响程度列出最想修改的 3～5 个问题，截图可以作为界面反馈参考。
+4. 将需求分为界面、数据、提醒可靠性和邮件设置四类。
+5. 在 `codex/android-offline-mainland` 或从其远程 HEAD 创建的工作树中修改。
+6. 对日期、调度或导入逻辑的变化补充有意义的测试；纯文案和低风险布局改动不必机械增加测试。
+7. 运行 Android CI，生成未签名 Release APK。
+8. 在本机使用既有固定密钥签名并用 apksig 验证。
+9. 递增版本号，提供可覆盖安装的正式 APK，不要让用户重新卸载而丢失本地数据。
+10. 在用户完成真实定时提醒验收后，再决定是否关闭历史网页提醒。
+
+## 14. 给新对话的推荐开场指令
+
+用户可以在新对话中直接发送：
+
+```text
+请先阅读 E:\my_project\BirthdayReminder\HANDOFF.md 和
+E:\my_project\BirthdayReminder\docs\ANDROID_APP_IMPLEMENTATION.md，
+继续修改念念 Android 离线版。不要改回远程 WebView，也不要提交任何签名密钥或邮箱授权码。
+我接下来会逐项说明希望修改的问题。
+```
+
