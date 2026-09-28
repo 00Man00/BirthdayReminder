@@ -7,7 +7,11 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -30,8 +34,11 @@ import android.widget.Toast;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 public final class MainActivity extends Activity {
@@ -44,6 +51,12 @@ public final class MainActivity extends Activity {
     private final List<Person> people = new ArrayList<>();
     private PersonAdapter adapter;
     private TextView summary;
+    private TextView summaryKicker;
+    private TextView summaryMeta;
+    private TextView peopleCount;
+    private TextView emptyState;
+    private Button summaryAction;
+    private Person nextPersonForHero;
     private TextView permissionNotice;
 
     @Override
@@ -52,6 +65,9 @@ public final class MainActivity extends Activity {
         database = new BirthdayDatabase(this);
         getWindow().setStatusBarColor(getColor(R.color.plum));
         getWindow().setNavigationBarColor(getColor(R.color.paper));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        }
         setContentView(buildScreen());
         requestNotificationPermission();
         ReminderScheduler.scheduleAll(this);
@@ -66,53 +82,147 @@ public final class MainActivity extends Activity {
     private View buildScreen() {
         LinearLayout root = vertical();
         root.setBackgroundColor(getColor(R.color.paper));
+        root.addView(buildAppBar(), matchWrap());
 
-        TextView title = text("念念", 30, true);
-        title.setTextColor(getColor(R.color.plum));
-        root.addView(title, margins(matchWrap(), 20, 18, 20, 0));
-        TextView subtitle = text("中国大陆离线版 · 数据保存在本机", 14, false);
-        root.addView(subtitle, margins(matchWrap(), 20, 2, 20, 10));
-
-        summary = text("", 17, true);
-        summary.setPadding(dp(16), dp(16), dp(16), dp(16));
-        summary.setBackgroundColor(0xFFFFFFFF);
-        root.addView(summary, margins(matchWrap(), 16, 8, 16, 8));
-
-        permissionNotice = text("", 13, false);
-        permissionNotice.setTextColor(0xFF8A3A3A);
-        permissionNotice.setPadding(dp(16), dp(8), dp(16), dp(8));
-        permissionNotice.setOnClickListener(view -> openExactAlarmSettings());
-        root.addView(permissionNotice, matchWrap());
-
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(Gravity.CENTER);
-        Button add = button("添加生日");
-        add.setOnClickListener(view -> showPersonDialog(null));
-        Button settings = button("提醒设置");
-        settings.setOnClickListener(view -> showSettingsDialog());
-        Button importButton = button("导入");
-        importButton.setOnClickListener(view -> chooseImport());
-        Button exportButton = button("导出");
-        exportButton.setOnClickListener(view -> chooseExport());
-        for (Button value : new Button[]{add, settings, importButton, exportButton}) {
-            actions.addView(value, new LinearLayout.LayoutParams(0, dp(48), 1));
-        }
-        root.addView(actions, margins(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 12, 6, 12, 6));
-
-        TextView listTitle = text("生日列表（点击编辑，长按删除）", 15, true);
-        root.addView(listTitle, margins(matchWrap(), 20, 12, 20, 6));
         ListView list = new ListView(this);
-        list.setDividerHeight(1);
+        list.setBackgroundColor(Color.TRANSPARENT);
+        list.setDivider(new ColorDrawable(Color.TRANSPARENT));
+        list.setDividerHeight(0);
+        list.setSelector(new ColorDrawable(Color.TRANSPARENT));
+        list.setClipToPadding(false);
+        list.setPadding(0, 0, 0, dp(18));
+        list.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        list.addHeaderView(buildHomeHeader(), null, false);
+        TextView footer = text("所有资料仅保存在本机 · 念念会一直记得", 11, false);
+        footer.setTextColor(getColor(R.color.muted));
+        footer.setGravity(Gravity.CENTER);
+        footer.setPadding(dp(20), dp(18), dp(20), dp(24));
+        list.addFooterView(footer, null, false);
         adapter = new PersonAdapter();
         list.setAdapter(adapter);
-        list.setOnItemClickListener((parent, view, position, id) -> showPersonDialog(people.get(position)));
+        list.setOnItemClickListener((parent, view, position, id) -> {
+            int itemPosition = position - list.getHeaderViewsCount();
+            if (itemPosition >= 0 && itemPosition < people.size()) showPersonDialog(people.get(itemPosition));
+        });
         list.setOnItemLongClickListener((parent, view, position, id) -> {
-            confirmDelete(people.get(position));
+            int itemPosition = position - list.getHeaderViewsCount();
+            if (itemPosition < 0 || itemPosition >= people.size()) return false;
+            confirmDelete(people.get(itemPosition));
             return true;
         });
         root.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         return root;
+    }
+
+    private View buildAppBar() {
+        LinearLayout bar = horizontal();
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(18), dp(12), dp(14), dp(10));
+
+        TextView mark = text("念", 18, true);
+        mark.setTextColor(Color.WHITE);
+        mark.setGravity(Gravity.CENTER);
+        mark.setBackground(roundRect(getColor(R.color.coral), 13));
+        if (Build.VERSION.SDK_INT >= 21) mark.setElevation(dp(5));
+        bar.addView(mark, new LinearLayout.LayoutParams(dp(42), dp(42)));
+
+        LinearLayout brand = vertical();
+        TextView title = text("念念", 20, true);
+        title.setLetterSpacing(0.08f);
+        TextView subtitle = text("私人生日提醒", 11, false);
+        subtitle.setTextColor(getColor(R.color.muted));
+        brand.addView(title);
+        brand.addView(subtitle);
+        bar.addView(brand, margins(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 11, 0, 8, 0));
+
+        Button add = primaryButton("＋");
+        add.setTextSize(25);
+        add.setContentDescription("添加生日");
+        add.setPadding(0, 0, 0, dp(2));
+        add.setOnClickListener(view -> showPersonDialog(null));
+        bar.addView(add, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        return bar;
+    }
+
+    private View buildHomeHeader() {
+        LinearLayout header = vertical();
+        header.setPadding(dp(18), dp(12), dp(18), 0);
+
+        TextView eyebrow = text(formatToday(), 11, true);
+        eyebrow.setTextColor(getColor(R.color.coral_dark));
+        eyebrow.setLetterSpacing(0.12f);
+        header.addView(eyebrow);
+        TextView greeting = text("把重要的日子，放在心上", 26, true);
+        greeting.setLetterSpacing(-0.02f);
+        header.addView(greeting, margins(matchWrap(), 0, 5, 0, 18));
+
+        LinearLayout hero = vertical();
+        hero.setPadding(dp(24), dp(22), dp(24), dp(22));
+        hero.setBackground(heroBackground());
+        if (Build.VERSION.SDK_INT >= 21) hero.setElevation(dp(7));
+        summaryKicker = text("", 10, true);
+        summaryKicker.setTextColor(0xFFEFDDE2);
+        summaryKicker.setLetterSpacing(0.14f);
+        summary = text("", 31, true);
+        summary.setTextColor(Color.WHITE);
+        summary.setLetterSpacing(-0.02f);
+        summaryMeta = text("", 12, false);
+        summaryMeta.setTextColor(0xFFF7EDF0);
+        summaryMeta.setLineSpacing(0, 1.25f);
+        summaryAction = lightButton("查看详情");
+        hero.addView(summaryKicker);
+        hero.addView(summary, margins(matchWrap(), 0, 15, 0, 7));
+        hero.addView(summaryMeta);
+        hero.addView(summaryAction, margins(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)), 0, 19, 0, 0));
+        header.addView(hero, matchWrap());
+
+        permissionNotice = text("", 12, false);
+        permissionNotice.setTextColor(getColor(R.color.warning_text));
+        permissionNotice.setLineSpacing(0, 1.2f);
+        permissionNotice.setPadding(dp(14), dp(12), dp(14), dp(12));
+        permissionNotice.setBackground(roundRectWithStroke(getColor(R.color.warning_background), 12, 1, 0xFFEAD8BD));
+        permissionNotice.setOnClickListener(view -> openExactAlarmSettings());
+        header.addView(permissionNotice, margins(matchWrap(), 0, 14, 0, 0));
+
+        header.addView(sectionKicker("快捷操作"), margins(matchWrap(), 2, 24, 0, 9));
+        LinearLayout actions = horizontal();
+        actions.setGravity(Gravity.CENTER);
+        Button settings = secondaryButton("提醒设置");
+        settings.setOnClickListener(view -> showSettingsDialog());
+        Button importButton = secondaryButton("导入备份");
+        importButton.setOnClickListener(view -> chooseImport());
+        Button exportButton = secondaryButton("导出备份");
+        exportButton.setOnClickListener(view -> chooseExport());
+        Button[] actionButtons = new Button[]{settings, importButton, exportButton};
+        for (int index = 0; index < actionButtons.length; index++) {
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(46), 1);
+            if (index > 0) params.setMarginStart(dp(8));
+            actions.addView(actionButtons[index], params);
+        }
+        header.addView(actions, matchWrap());
+
+        LinearLayout sectionHeading = horizontal();
+        sectionHeading.setGravity(Gravity.BOTTOM);
+        LinearLayout sectionCopy = vertical();
+        sectionCopy.addView(sectionKicker("UP NEXT"));
+        sectionCopy.addView(text("即将到来的生日", 21, true));
+        sectionHeading.addView(sectionCopy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        peopleCount = text("", 11, true);
+        peopleCount.setTextColor(getColor(R.color.coral_dark));
+        sectionHeading.addView(peopleCount);
+        header.addView(sectionHeading, margins(matchWrap(), 0, 30, 0, 4));
+        TextView listHint = text("轻触卡片编辑 · 长按删除", 11, false);
+        listHint.setTextColor(getColor(R.color.muted));
+        header.addView(listHint, margins(matchWrap(), 0, 0, 0, 10));
+
+        emptyState = text("✦\n还没有生日计划\n点击右上角的“＋”记下第一个重要的人", 14, false);
+        emptyState.setGravity(Gravity.CENTER);
+        emptyState.setTextColor(getColor(R.color.muted));
+        emptyState.setLineSpacing(dp(4), 1.15f);
+        emptyState.setPadding(dp(22), dp(26), dp(22), dp(26));
+        emptyState.setBackground(roundRectWithStroke(getColor(R.color.card), 16, 1, getColor(R.color.line)));
+        header.addView(emptyState, margins(matchWrap(), 0, 4, 0, 2));
+        return header;
     }
 
     private void refresh() {
@@ -129,8 +239,23 @@ public final class MainActivity extends Activity {
                 if (next == null || value.date.isBefore(next.date)) { next = value; nextPerson = person; }
             } catch (RuntimeException ignored) { }
         }
-        if (next == null) summary.setText("还没有生日资料\n点击“添加生日”开始使用");
-        else summary.setText("下一次：" + nextPerson.name + " · " + next.date + "\n还有 " + next.daysFrom(today) + " 天 · " + nextPerson.birthdayLabel());
+        nextPersonForHero = nextPerson;
+        if (next == null) {
+            summaryKicker.setText("PRIVATE & OFFLINE");
+            summary.setText("记下第一个\n重要的日子");
+            summaryMeta.setText("生日资料只保存在这台手机上，无需网络也能安心使用。");
+            summaryAction.setText("＋ 添加生日");
+            summaryAction.setOnClickListener(view -> showPersonDialog(null));
+        } else {
+            long days = next.daysFrom(today);
+            summaryKicker.setText("NEXT BIRTHDAY · " + next.date.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.CHINA));
+            summary.setText(days == 0 ? "就是今天" : "还有 " + days + " 天");
+            summaryMeta.setText(nextPerson.name + " · " + formatDate(next.date) + "\n" + nextPerson.birthdayLabel());
+            summaryAction.setText("查看 " + nextPerson.name);
+            summaryAction.setOnClickListener(view -> showPersonDialog(nextPersonForHero));
+        }
+        peopleCount.setText(people.isEmpty() ? "" : people.size() + " 位重要的人");
+        emptyState.setVisibility(people.isEmpty() ? View.VISIBLE : View.GONE);
         updatePermissionNotice();
     }
 
@@ -146,8 +271,9 @@ public final class MainActivity extends Activity {
     private void showPersonDialog(Person existing) {
         Person draft = existing == null ? new Person() : existing.copy();
         ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(getColor(R.color.paper));
         LinearLayout form = vertical();
-        form.setPadding(dp(20), dp(8), dp(20), dp(8));
+        form.setPadding(dp(20), dp(16), dp(20), dp(22));
         scroll.addView(form);
 
         EditText name = edit(draft.name, "姓名");
@@ -158,10 +284,14 @@ public final class MainActivity extends Activity {
         EditText year = number(draft.birthYear == null ? "" : String.valueOf(draft.birthYear), "出生年份（可不填）");
         EditText reminderDays = edit(joinNumbers(draft.reminderDays), "提前天数，例如 7,0");
         EditText notes = edit(draft.notes, "备注（可不填）");
-        notes.setMinLines(2);
+        notes.setSingleLine(false);
+        notes.setMinLines(3);
+        notes.setGravity(Gravity.TOP | Gravity.START);
         CheckBox active = check("启用提醒", draft.active);
 
         LinearLayout lunarOptions = vertical();
+        lunarOptions.setPadding(dp(14), dp(10), dp(14), dp(10));
+        lunarOptions.setBackground(roundRect(getColor(R.color.cream), 13));
         CheckBox leap = check("这是闰月生日", draft.leapMonth);
         Spinner leapPolicy = spinner(new String[]{"有同一闰月时按闰月，否则按普通月", "每年按普通月份", "只在同一闰月年份提醒"},
                 indexOf(new String[]{"leap_if_exists_else_regular", "regular_every_year", "same_leap_month_only"}, draft.leapMonthPolicy));
@@ -172,18 +302,26 @@ public final class MainActivity extends Activity {
         lunarOptions.addView(labeled("农历小月规则", shortPolicy));
 
         LinearLayout febOptions = vertical();
+        febOptions.setPadding(dp(14), dp(8), dp(14), dp(8));
+        febOptions.setBackground(roundRect(getColor(R.color.cream), 13));
         Spinner febPolicy = spinner(new String[]{"非闰年按 2 月 28 日", "非闰年按 3 月 1 日", "只在闰年提醒"},
                 indexOf(new String[]{"feb_28", "mar_01", "leap_years_only"}, draft.feb29Policy));
         febOptions.addView(labeled("2 月 29 日规则", febPolicy));
 
+        form.addView(dialogIntro(existing == null ? "添加一位重要的人" : "更新生日资料", "信息保存在本机，日期规则会自动用于下一次提醒。"));
+        form.addView(sectionLabel("基本信息"));
         form.addView(labeled("姓名", name));
         form.addView(labeled("关系", relationship));
+        form.addView(sectionLabel("生日信息"));
         form.addView(labeled("生日类型", calendar));
-        form.addView(labeled("月份", month));
-        form.addView(labeled("日期", day));
+        LinearLayout dateRow = horizontal();
+        dateRow.addView(labeled("月份", month), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        dateRow.addView(labeled("日期", day), margins(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 10, 0, 0, 0));
+        form.addView(dateRow, matchWrap());
         form.addView(labeled("出生年份", year));
-        form.addView(lunarOptions);
-        form.addView(febOptions);
+        form.addView(lunarOptions, margins(matchWrap(), 0, 5, 0, 5));
+        form.addView(febOptions, margins(matchWrap(), 0, 5, 0, 5));
+        form.addView(sectionLabel("提醒与备注"));
         form.addView(labeled("提醒天数", reminderDays));
         form.addView(labeled("备注", notes));
         form.addView(active);
@@ -204,29 +342,32 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("取消", null)
                 .setPositiveButton("保存", null)
                 .create();
-        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            try {
-                draft.name = name.getText().toString();
-                draft.relationship = relationship.getText().toString();
-                draft.calendarType = calendar.getSelectedItemPosition() == 1 ? "lunar" : "solar";
-                draft.month = requiredNumber(month, "月份");
-                draft.day = requiredNumber(day, "日期");
-                draft.birthYear = year.getText().toString().trim().isEmpty() ? null : requiredNumber(year, "出生年份");
-                draft.reminderDays = parseReminderDays(reminderDays.getText().toString());
-                draft.notes = notes.getText().toString();
-                draft.active = active.isChecked();
-                draft.leapMonth = draft.calendarType.equals("lunar") && leap.isChecked();
-                draft.leapMonthPolicy = new String[]{"leap_if_exists_else_regular", "regular_every_year", "same_leap_month_only"}[leapPolicy.getSelectedItemPosition()];
-                draft.shortMonthPolicy = new String[]{"last_day", "next_month_first", "skip_year"}[shortPolicy.getSelectedItemPosition()];
-                draft.feb29Policy = new String[]{"feb_28", "mar_01", "leap_years_only"}[febPolicy.getSelectedItemPosition()];
-                if (draft.id == null || draft.id.isBlank()) draft.id = UUID.randomUUID().toString();
-                draft.validate();
-                database.savePerson(draft);
-                ReminderScheduler.scheduleAll(this);
-                refresh();
-                dialog.dismiss();
-            } catch (Exception error) { toast(error.getMessage()); }
-        }));
+        dialog.setOnShowListener(ignored -> {
+            styleDialog(dialog);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+                try {
+                    draft.name = name.getText().toString();
+                    draft.relationship = relationship.getText().toString();
+                    draft.calendarType = calendar.getSelectedItemPosition() == 1 ? "lunar" : "solar";
+                    draft.month = requiredNumber(month, "月份");
+                    draft.day = requiredNumber(day, "日期");
+                    draft.birthYear = year.getText().toString().trim().isEmpty() ? null : requiredNumber(year, "出生年份");
+                    draft.reminderDays = parseReminderDays(reminderDays.getText().toString());
+                    draft.notes = notes.getText().toString();
+                    draft.active = active.isChecked();
+                    draft.leapMonth = draft.calendarType.equals("lunar") && leap.isChecked();
+                    draft.leapMonthPolicy = new String[]{"leap_if_exists_else_regular", "regular_every_year", "same_leap_month_only"}[leapPolicy.getSelectedItemPosition()];
+                    draft.shortMonthPolicy = new String[]{"last_day", "next_month_first", "skip_year"}[shortPolicy.getSelectedItemPosition()];
+                    draft.feb29Policy = new String[]{"feb_28", "mar_01", "leap_years_only"}[febPolicy.getSelectedItemPosition()];
+                    if (draft.id == null || draft.id.isBlank()) draft.id = UUID.randomUUID().toString();
+                    draft.validate();
+                    database.savePerson(draft);
+                    ReminderScheduler.scheduleAll(this);
+                    refresh();
+                    dialog.dismiss();
+                } catch (Exception error) { toast(error.getMessage()); }
+            });
+        });
         dialog.show();
     }
 
@@ -234,12 +375,10 @@ public final class MainActivity extends Activity {
         AppSettings settings = database.getSettings();
         SecretStore secrets = new SecretStore(this);
         ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(getColor(R.color.paper));
         LinearLayout form = vertical();
-        form.setPadding(dp(20), dp(8), dp(20), dp(8));
+        form.setPadding(dp(20), dp(16), dp(20), dp(22));
         scroll.addView(form);
-        TextView hint = text("邮件直接通过你的国内邮箱发送。请在 QQ/163 邮箱中开启 SMTP，并填写“授权码”，不要填写邮箱登录密码。授权码只在本机加密保存。", 13, false);
-        hint.setTextColor(getColor(R.color.plum));
-        form.addView(hint, margins(matchWrap(), 0, 0, 0, 10));
         EditText hour = number(String.valueOf(settings.reminderHour), "0-23");
         CheckBox notifications = check("启用本地系统通知", settings.notificationsEnabled);
         CheckBox emailEnabled = check("启用自动邮件提醒", settings.emailEnabled);
@@ -254,19 +393,27 @@ public final class MainActivity extends Activity {
         EditText recipient = edit(settings.recipientEmail, "收件邮箱");
         recipient.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
         EditText senderName = edit(settings.senderName, "发件人名称");
-        Button test = button("发送测试邮件");
+        Button test = primaryButton("发送测试邮件");
 
+        form.addView(dialogIntro("提醒由手机直接完成", "系统通知不需要网络；邮件通过你自己的 QQ/163 邮箱发送，授权码只在本机加密保存。"));
+        form.addView(sectionLabel("本地提醒"));
         form.addView(labeled("每天提醒时间（北京时间）", hour));
         form.addView(notifications);
+        form.addView(sectionLabel("邮件提醒"));
         form.addView(emailEnabled);
         form.addView(labeled("邮箱服务商", provider));
-        form.addView(labeled("SMTP 服务器", host));
-        form.addView(labeled("SMTP 端口", port));
+        LinearLayout serverRow = horizontal();
+        serverRow.addView(labeled("SMTP 服务器", host), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.7f));
+        serverRow.addView(labeled("端口", port), margins(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f), 10, 0, 0, 0));
+        form.addView(serverRow, matchWrap());
         form.addView(labeled("发件邮箱", username));
         form.addView(labeled("SMTP 授权码", code));
+        TextView codeHint = text("授权码不是邮箱登录密码；QQ 邮箱可在账号与安全设置中生成。", 11, false);
+        codeHint.setTextColor(getColor(R.color.muted));
+        form.addView(codeHint, margins(matchWrap(), 2, -2, 0, 6));
         form.addView(labeled("收件邮箱", recipient));
         form.addView(labeled("发件人名称", senderName));
-        form.addView(test);
+        form.addView(test, margins(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)), 0, 12, 0, 0));
 
         provider.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             boolean initialized;
@@ -305,21 +452,24 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("取消", null)
                 .setPositiveButton("保存", null)
                 .create();
-        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            try {
-                AppSettings candidate = collectSettings(settings, hour, notifications, emailEnabled, provider, host, port, username, recipient, senderName);
-                String newCode = code.getText().toString().trim();
-                if (candidate.emailEnabled && newCode.isEmpty() && secrets.get("smtp_authorization_code").isEmpty()) {
-                    throw new IllegalArgumentException("启用邮件前请填写 SMTP 授权码");
-                }
-                database.saveSettings(candidate);
-                if (!newCode.isEmpty()) secrets.put("smtp_authorization_code", newCode);
-                ReminderScheduler.scheduleAll(this);
-                refresh();
-                dialog.dismiss();
-                toast("提醒设置已保存");
-            } catch (Exception error) { toast(error.getMessage()); }
-        }));
+        dialog.setOnShowListener(ignored -> {
+            styleDialog(dialog);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+                try {
+                    AppSettings candidate = collectSettings(settings, hour, notifications, emailEnabled, provider, host, port, username, recipient, senderName);
+                    String newCode = code.getText().toString().trim();
+                    if (candidate.emailEnabled && newCode.isEmpty() && secrets.get("smtp_authorization_code").isEmpty()) {
+                        throw new IllegalArgumentException("启用邮件前请填写 SMTP 授权码");
+                    }
+                    database.saveSettings(candidate);
+                    if (!newCode.isEmpty()) secrets.put("smtp_authorization_code", newCode);
+                    ReminderScheduler.scheduleAll(this);
+                    refresh();
+                    dialog.dismiss();
+                    toast("提醒设置已保存");
+                } catch (Exception error) { toast(error.getMessage()); }
+            });
+        });
         dialog.show();
     }
 
@@ -342,14 +492,19 @@ public final class MainActivity extends Activity {
     }
 
     private void confirmDelete(Person person) {
-        new AlertDialog.Builder(this).setTitle("删除生日资料")
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("删除生日资料")
                 .setMessage("确定删除“" + person.name + "”吗？")
                 .setNegativeButton("取消", null)
-                .setPositiveButton("删除", (dialog, which) -> {
+                .setPositiveButton("删除", (ignoredDialog, which) -> {
                     database.deletePerson(person.id);
                     ReminderScheduler.scheduleAll(this);
                     refresh();
-                }).show();
+                }).create();
+        dialog.setOnShowListener(ignored -> {
+            styleDialog(dialog);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(0xFFB64D43);
+        });
+        dialog.show();
     }
 
     private void chooseImport() {
@@ -398,10 +553,11 @@ public final class MainActivity extends Activity {
 
     private LinearLayout labeled(String label, View input) {
         LinearLayout block = vertical();
-        TextView title = text(label, 13, true);
+        TextView title = text(label, 12, true);
+        title.setTextColor(0xFF675D62);
         block.addView(title);
-        block.addView(input, matchWrap());
-        block.setPadding(0, dp(5), 0, dp(5));
+        block.addView(input, margins(matchWrap(), 0, 7, 0, 0));
+        block.setPadding(0, dp(5), 0, dp(7));
         return block;
     }
 
@@ -411,18 +567,83 @@ public final class MainActivity extends Activity {
         return value;
     }
 
+    private LinearLayout horizontal() {
+        LinearLayout value = new LinearLayout(this);
+        value.setOrientation(LinearLayout.HORIZONTAL);
+        return value;
+    }
+
     private TextView text(String value, int size, boolean bold) {
         TextView view = new TextView(this);
         view.setText(value);
         view.setTextSize(size);
         view.setTextColor(getColor(R.color.ink));
+        view.setIncludeFontPadding(false);
         if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         return view;
     }
 
-    private Button button(String label) { Button value = new Button(this); value.setText(label); value.setAllCaps(false); return value; }
-    private CheckBox check(String label, boolean checked) { CheckBox value = new CheckBox(this); value.setText(label); value.setChecked(checked); return value; }
-    private EditText edit(String value, String hint) { EditText field = new EditText(this); field.setText(value); field.setHint(hint); field.setSingleLine(false); return field; }
+    private Button primaryButton(String label) {
+        Button value = baseButton(label);
+        value.setTextColor(Color.WHITE);
+        value.setBackground(roundRect(getColor(R.color.coral), 12));
+        if (Build.VERSION.SDK_INT >= 21) value.setElevation(dp(3));
+        return value;
+    }
+
+    private Button secondaryButton(String label) {
+        Button value = baseButton(label);
+        value.setTextColor(0xFF61565D);
+        value.setBackground(roundRectWithStroke(getColor(R.color.card), 11, 1, getColor(R.color.line)));
+        return value;
+    }
+
+    private Button lightButton(String label) {
+        Button value = baseButton(label);
+        value.setTextColor(getColor(R.color.plum));
+        value.setBackground(roundRect(Color.WHITE, 10));
+        return value;
+    }
+
+    private Button baseButton(String label) {
+        Button value = new Button(this);
+        value.setText(label);
+        value.setTextSize(12);
+        value.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        value.setAllCaps(false);
+        value.setMinHeight(0);
+        value.setMinWidth(0);
+        value.setPadding(dp(13), 0, dp(13), 0);
+        if (Build.VERSION.SDK_INT >= 21) value.setStateListAnimator(null);
+        return value;
+    }
+
+    private CheckBox check(String label, boolean checked) {
+        CheckBox value = new CheckBox(this);
+        value.setText(label);
+        value.setTextColor(getColor(R.color.ink));
+        value.setTextSize(13);
+        value.setChecked(checked);
+        value.setPadding(0, dp(7), 0, dp(7));
+        value.setButtonTintList(new ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                new int[]{getColor(R.color.coral), 0xFFB9B0AB}));
+        return value;
+    }
+
+    private EditText edit(String value, String hint) {
+        EditText field = new EditText(this);
+        field.setText(value);
+        field.setHint(hint);
+        field.setTextSize(14);
+        field.setTextColor(getColor(R.color.ink));
+        field.setHintTextColor(0xFF9B9196);
+        field.setSingleLine(true);
+        field.setMinHeight(dp(49));
+        field.setPadding(dp(13), dp(10), dp(13), dp(10));
+        field.setBackground(roundRectWithStroke(Color.WHITE, 10, 1, 0xFFDED5CE));
+        return field;
+    }
     private EditText number(String value, String hint) { EditText field = edit(value, hint); field.setInputType(InputType.TYPE_CLASS_NUMBER); field.setSingleLine(true); return field; }
 
     private Spinner spinner(String[] labels, int selected) {
@@ -431,7 +652,100 @@ public final class MainActivity extends Activity {
         choices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         value.setAdapter(choices);
         value.setSelection(Math.max(0, selected));
+        value.setMinimumHeight(dp(49));
+        value.setPadding(dp(10), 0, dp(10), 0);
+        value.setPopupBackgroundDrawable(roundRect(Color.WHITE, 10));
+        value.setBackground(roundRectWithStroke(Color.WHITE, 10, 1, 0xFFDED5CE));
         return value;
+    }
+
+    private TextView sectionKicker(String label) {
+        TextView value = text(label, 10, true);
+        value.setTextColor(getColor(R.color.coral_dark));
+        value.setLetterSpacing(0.12f);
+        return value;
+    }
+
+    private TextView sectionLabel(String label) {
+        TextView value = sectionKicker(label);
+        value.setPadding(dp(2), dp(20), dp(2), dp(7));
+        return value;
+    }
+
+    private View dialogIntro(String title, String detail) {
+        LinearLayout card = horizontal();
+        card.setGravity(Gravity.TOP);
+        card.setPadding(dp(14), dp(14), dp(14), dp(14));
+        card.setBackground(roundRect(getColor(R.color.cream), 14));
+
+        TextView icon = text("✦", 17, true);
+        icon.setTextColor(Color.WHITE);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(roundRect(getColor(R.color.coral), 11));
+        card.addView(icon, new LinearLayout.LayoutParams(dp(36), dp(36)));
+
+        LinearLayout copy = vertical();
+        copy.addView(text(title, 14, true));
+        TextView description = text(detail, 11, false);
+        description.setTextColor(getColor(R.color.muted));
+        description.setLineSpacing(0, 1.25f);
+        copy.addView(description, margins(matchWrap(), 0, 5, 0, 0));
+        card.addView(copy, margins(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 11, 0, 0, 0));
+        return card;
+    }
+
+    private GradientDrawable roundRect(int color, int radius) {
+        GradientDrawable value = new GradientDrawable();
+        value.setColor(color);
+        value.setCornerRadius(dp(radius));
+        return value;
+    }
+
+    private GradientDrawable roundRectWithStroke(int color, int radius, int strokeWidth, int strokeColor) {
+        GradientDrawable value = roundRect(color, radius);
+        value.setStroke(dp(strokeWidth), strokeColor);
+        return value;
+    }
+
+    private GradientDrawable heroBackground() {
+        GradientDrawable value = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF70515E, 0xFF8D6570, 0xFFB37F7E});
+        value.setCornerRadius(dp(22));
+        return value;
+    }
+
+    private void styleDialog(AlertDialog dialog) {
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(roundRect(getColor(R.color.card), 22));
+            int width = getResources().getDisplayMetrics().widthPixels - dp(28);
+            dialog.getWindow().setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        int titleId = getResources().getIdentifier("alertTitle", "id", "android");
+        TextView title = dialog.findViewById(titleId);
+        if (title != null) {
+            title.setTextColor(getColor(R.color.ink));
+            title.setTextSize(21);
+        }
+        Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        Button negative = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+        if (positive != null) {
+            positive.setAllCaps(false);
+            positive.setTextColor(getColor(R.color.coral_dark));
+            positive.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        }
+        if (negative != null) {
+            negative.setAllCaps(false);
+            negative.setTextColor(getColor(R.color.muted));
+        }
+    }
+
+    private String formatToday() {
+        return "TODAY · " + LocalDate.now(CHINA_ZONE).format(DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA));
+    }
+
+    private String formatDate(LocalDate value) {
+        return value.format(DateTimeFormatter.ofPattern("yyyy年M月d日", Locale.CHINA));
     }
 
     private static int indexOf(String[] values, String target) {
@@ -475,20 +789,66 @@ public final class MainActivity extends Activity {
 
         @Override
         public View getView(int position, View convertView, ViewGroup parent) {
-            LinearLayout row = convertView instanceof LinearLayout ? (LinearLayout) convertView : vertical();
-            row.removeAllViews();
-            row.setPadding(dp(20), dp(14), dp(20), dp(14));
+            LinearLayout outer = convertView instanceof LinearLayout ? (LinearLayout) convertView : vertical();
+            outer.removeAllViews();
+            outer.setPadding(dp(18), dp(5), dp(18), dp(5));
             Person person = getItem(position);
-            TextView name = text(person.name + (person.active ? "" : "（已停用）"), 18, true);
-            String nextLabel;
+
+            LinearLayout card = horizontal();
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setPadding(dp(13), dp(13), dp(12), dp(13));
+            card.setBackground(roundRectWithStroke(getColor(R.color.card), 16, 1, getColor(R.color.line)));
+            if (Build.VERSION.SDK_INT >= 21) card.setElevation(dp(1));
+            card.setAlpha(person.active ? 1f : 0.56f);
+
+            BirthdayCalculator.Occurrence next = null;
             try {
-                BirthdayCalculator.Occurrence next = BirthdayCalculator.nextOccurrence(person, LocalDate.now(CHINA_ZONE));
-                nextLabel = person.relationship + " · " + person.birthdayLabel() + " · 下次 " + next.date;
-            } catch (RuntimeException error) { nextLabel = person.birthdayLabel() + " · 日期需要检查"; }
-            TextView detail = text(nextLabel, 13, false);
-            row.addView(name);
-            row.addView(detail);
-            return row;
+                next = BirthdayCalculator.nextOccurrence(person, LocalDate.now(CHINA_ZONE));
+            } catch (RuntimeException ignored) { }
+
+            LinearLayout dateBadge = vertical();
+            dateBadge.setGravity(Gravity.CENTER);
+            int[] badgeColors = new int[]{getColor(R.color.coral), getColor(R.color.plum), getColor(R.color.sage), getColor(R.color.gold)};
+            dateBadge.setBackground(roundRect(person.active ? badgeColors[position % badgeColors.length] : 0xFFAAA2A4, 12));
+            TextView month = text(next == null ? "--" : next.date.getMonthValue() + "月", 10, true);
+            month.setTextColor(Color.WHITE);
+            month.setGravity(Gravity.CENTER);
+            TextView day = text(next == null ? "?" : String.valueOf(next.date.getDayOfMonth()), 21, true);
+            day.setTextColor(Color.WHITE);
+            day.setGravity(Gravity.CENTER);
+            dateBadge.addView(month);
+            dateBadge.addView(day);
+            card.addView(dateBadge, new LinearLayout.LayoutParams(dp(52), dp(62)));
+
+            TextView avatar = text(person.name == null || person.name.isBlank() ? "?" : person.name.substring(0, 1), 15, true);
+            avatar.setTextColor(Color.WHITE);
+            avatar.setGravity(Gravity.CENTER);
+            avatar.setBackground(roundRect(0xFF9A7883, 99));
+            card.addView(avatar, margins(new LinearLayout.LayoutParams(dp(40), dp(40)), 10, 0, 10, 0));
+
+            LinearLayout copy = vertical();
+            TextView name = text(person.name + (person.active ? "" : " · 已停用"), 15, true);
+            name.setSingleLine(true);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            copy.addView(name);
+            String relationship = person.relationship == null || person.relationship.isBlank() ? "重要的人" : person.relationship;
+            TextView birthday = text(relationship + " · " + person.birthdayLabel(), 11, false);
+            birthday.setTextColor(getColor(R.color.muted));
+            birthday.setSingleLine(true);
+            birthday.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            copy.addView(birthday, margins(matchWrap(), 0, 5, 0, 0));
+            TextView nextLabel = text(next == null ? "日期需要检查" : "下次 · " + formatDate(next.date), 10, false);
+            nextLabel.setTextColor(getColor(R.color.coral_dark));
+            copy.addView(nextLabel, margins(matchWrap(), 0, 6, 0, 0));
+            card.addView(copy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+            TextView chevron = text("›", 27, false);
+            chevron.setTextColor(0xFFB3A8AD);
+            chevron.setGravity(Gravity.CENTER);
+            card.addView(chevron, new LinearLayout.LayoutParams(dp(25), dp(48)));
+
+            outer.addView(card, matchWrap());
+            return outer;
         }
     }
 
@@ -499,3 +859,4 @@ public final class MainActivity extends Activity {
         @Override public void onNothingSelected(AdapterView<?> parent) { }
     }
 }
+
