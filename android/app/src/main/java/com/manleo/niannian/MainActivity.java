@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlarmManager;
 import android.app.AlertDialog;
+import android.app.DatePickerDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -33,6 +34,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
@@ -46,6 +48,18 @@ public final class MainActivity extends Activity {
     private static final int EXPORT_REQUEST = 22;
     private static final int NOTIFICATION_REQUEST = 23;
     private static final ZoneId CHINA_ZONE = ZoneId.of("Asia/Shanghai");
+    private static final String[] RELATIONSHIP_CHOICES = {
+            "家人", "伴侣", "好朋友", "朋友", "同事", "同学", "客户", "其他", "自定义关系…"
+    };
+    private static final String[] LUNAR_MONTHS = {
+            "正月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "冬月", "腊月"
+    };
+    private static final String[] LUNAR_DAYS = {
+            "初一", "初二", "初三", "初四", "初五", "初六", "初七", "初八", "初九", "初十",
+            "十一", "十二", "十三", "十四", "十五", "十六", "十七", "十八", "十九", "二十",
+            "廿一", "廿二", "廿三", "廿四", "廿五", "廿六", "廿七", "廿八", "廿九", "三十"
+    };
+    private static final int[] REMINDER_CHOICES = {30, 7, 3, 1, 0};
 
     private BirthdayDatabase database;
     private final List<Person> people = new ArrayList<>();
@@ -277,12 +291,52 @@ public final class MainActivity extends Activity {
         scroll.addView(form);
 
         EditText name = edit(draft.name, "姓名");
-        EditText relationship = edit(draft.relationship, "关系，例如朋友、家人");
+        int relationshipIndex = exactIndexOf(RELATIONSHIP_CHOICES, draft.relationship);
+        boolean usesCustomRelationship = relationshipIndex < 0;
+        if (usesCustomRelationship) relationshipIndex = RELATIONSHIP_CHOICES.length - 1;
+        Spinner relationship = spinner(RELATIONSHIP_CHOICES, relationshipIndex);
+        EditText customRelationship = edit(usesCustomRelationship ? draft.relationship : "", "例如：老师、表姐");
         Spinner calendar = spinner(new String[]{"公历", "农历"}, draft.calendarType.equals("lunar") ? 1 : 0);
-        EditText month = number(String.valueOf(draft.month), "月份 1-12");
-        EditText day = number(String.valueOf(draft.day), "日期");
-        EditText year = number(draft.birthYear == null ? "" : String.valueOf(draft.birthYear), "出生年份（可不填）");
-        EditText reminderDays = edit(joinNumbers(draft.reminderDays), "提前天数，例如 7,0");
+
+        int initialSolarYear = draft.birthYear == null
+                ? (draft.month == 2 && draft.day == 29 ? 2000 : LocalDate.now(CHINA_ZONE).getYear() - 25)
+                : draft.birthYear;
+        int safeSolarMonth = Math.max(1, Math.min(12, draft.month));
+        int safeSolarDay = Math.max(1, Math.min(draft.day, YearMonth.of(initialSolarYear, safeSolarMonth).lengthOfMonth()));
+        int[] solarDate = {initialSolarYear, safeSolarMonth, safeSolarDay};
+        TextView solarDateSummary = text("", 16, true);
+        solarDateSummary.setTextColor(getColor(R.color.plum));
+        Button chooseSolarDate = secondaryButton("打开日历选择");
+        CheckBox rememberSolarYear = check("保存出生年份（可选）", draft.birthYear != null);
+        LinearLayout solarPicker = vertical();
+        solarPicker.setPadding(dp(14), dp(13), dp(14), dp(12));
+        solarPicker.setBackground(roundRect(getColor(R.color.cream), 13));
+        solarPicker.addView(solarDateSummary);
+        solarPicker.addView(helperText("在日历中选择年月日；不想记录年龄时，可关闭“保存出生年份”。"), margins(matchWrap(), 0, 6, 0, 7));
+        solarPicker.addView(chooseSolarDate, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(43)));
+        solarPicker.addView(rememberSolarYear);
+
+        List<Integer> lunarYears = birthYearChoices(draft.birthYear);
+        String[] lunarYearLabels = new String[lunarYears.size()];
+        int lunarYearSelection = 0;
+        for (int index = 0; index < lunarYears.size(); index++) {
+            Integer choice = lunarYears.get(index);
+            lunarYearLabels[index] = choice == null ? "不记录出生年份" : choice + " 年";
+            if (choice != null && choice.equals(draft.birthYear)) lunarYearSelection = index;
+        }
+        Spinner lunarYear = spinner(lunarYearLabels, lunarYearSelection);
+        Spinner lunarMonth = spinner(LUNAR_MONTHS, Math.max(0, Math.min(11, draft.month - 1)));
+        Spinner lunarDay = spinner(LUNAR_DAYS, Math.max(0, Math.min(29, draft.day - 1)));
+        LinearLayout lunarPicker = vertical();
+        lunarPicker.setPadding(dp(14), dp(12), dp(14), dp(12));
+        lunarPicker.setBackground(roundRect(getColor(R.color.cream), 13));
+        lunarPicker.addView(helperText("通常只需选择家人告诉你的农历月、日，念念会自动换算每一年的公历日期。出生年份不知道可以不选。"));
+        lunarPicker.addView(labeled("出生年份（可不选）", lunarYear));
+        LinearLayout lunarDateRow = horizontal();
+        lunarDateRow.addView(labeled("农历月份", lunarMonth), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        lunarDateRow.addView(labeled("农历日期", lunarDay), margins(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 10, 0, 0, 0));
+        lunarPicker.addView(lunarDateRow, matchWrap());
+
         EditText notes = edit(draft.notes, "备注（可不填）");
         notes.setSingleLine(false);
         notes.setMinLines(3);
@@ -292,14 +346,17 @@ public final class MainActivity extends Activity {
         LinearLayout lunarOptions = vertical();
         lunarOptions.setPadding(dp(14), dp(10), dp(14), dp(10));
         lunarOptions.setBackground(roundRect(getColor(R.color.cream), 13));
-        CheckBox leap = check("这是闰月生日", draft.leapMonth);
-        Spinner leapPolicy = spinner(new String[]{"有同一闰月时按闰月，否则按普通月", "每年按普通月份", "只在同一闰月年份提醒"},
+        CheckBox leap = check("家人明确说过这是“闰月生日”", draft.leapMonth);
+        Spinner leapPolicy = spinner(new String[]{"没有同名闰月时，按普通同月过（推荐）", "每年都按普通同月过", "只在出现同名闰月时提醒"},
                 indexOf(new String[]{"leap_if_exists_else_regular", "regular_every_year", "same_leap_month_only"}, draft.leapMonthPolicy));
-        Spinner shortPolicy = spinner(new String[]{"小月没有该日时按月末", "顺延到下月初一", "跳过该年"},
+        Spinner shortPolicy = spinner(new String[]{"改在本月最后一天（推荐）", "改在下月初一", "当年不提醒"},
                 indexOf(new String[]{"last_day", "next_month_first", "skip_year"}, draft.shortMonthPolicy));
+        LinearLayout leapPolicyBlock = labeled("没有这个闰月的年份，怎么过", leapPolicy);
+        LinearLayout shortPolicyBlock = labeled("当月只有二十九天时，怎么过", shortPolicy);
+        lunarOptions.addView(helperText("下面是少数特殊情况。家人没有特别说过“闰几月”，就不要勾选；日期不是三十，也无需设置小月规则。"));
         lunarOptions.addView(leap);
-        lunarOptions.addView(labeled("闰月规则", leapPolicy));
-        lunarOptions.addView(labeled("农历小月规则", shortPolicy));
+        lunarOptions.addView(leapPolicyBlock);
+        lunarOptions.addView(shortPolicyBlock);
 
         LinearLayout febOptions = vertical();
         febOptions.setPadding(dp(14), dp(8), dp(14), dp(8));
@@ -308,32 +365,76 @@ public final class MainActivity extends Activity {
                 indexOf(new String[]{"feb_28", "mar_01", "leap_years_only"}, draft.feb29Policy));
         febOptions.addView(labeled("2 月 29 日规则", febPolicy));
 
+        LinearLayout reminderPicker = vertical();
+        reminderPicker.setPadding(dp(14), dp(11), dp(14), dp(12));
+        reminderPicker.setBackground(roundRectWithStroke(getColor(R.color.cream), 13, 1, getColor(R.color.line)));
+        reminderPicker.addView(helperText("勾选常用时间，也可以在下方补充其他天数。至少保留一个提醒。"));
+        List<CheckBox> reminderChecks = new ArrayList<>();
+        LinearLayout firstReminderRow = horizontal();
+        LinearLayout secondReminderRow = horizontal();
+        for (int index = 0; index < REMINDER_CHOICES.length; index++) {
+            int reminderDay = REMINDER_CHOICES[index];
+            CheckBox choice = check(reminderDay == 0 ? "当天" : reminderDay + " 天前", draft.reminderDays.contains(reminderDay));
+            choice.setTextSize(12);
+            reminderChecks.add(choice);
+            LinearLayout row = index < 3 ? firstReminderRow : secondReminderRow;
+            row.addView(choice, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        }
+        reminderPicker.addView(firstReminderRow, matchWrap());
+        reminderPicker.addView(secondReminderRow, matchWrap());
+        EditText customReminderDays = edit(joinCustomReminderDays(draft.reminderDays), "例如：14,2");
+        reminderPicker.addView(labeled("其他提前天数（可不填）", customReminderDays));
+        reminderPicker.addView(helperText("格式：填写 0–60 的整数，多个天数用逗号分隔；0 代表生日当天。例如 14,2。"));
+
         form.addView(dialogIntro(existing == null ? "添加一位重要的人" : "更新生日资料", "信息保存在本机，日期规则会自动用于下一次提醒。"));
         form.addView(sectionLabel("基本信息"));
         form.addView(labeled("姓名", name));
         form.addView(labeled("关系", relationship));
+        form.addView(labeled("自定义关系", customRelationship));
         form.addView(sectionLabel("生日信息"));
         form.addView(labeled("生日类型", calendar));
-        LinearLayout dateRow = horizontal();
-        dateRow.addView(labeled("月份", month), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        dateRow.addView(labeled("日期", day), margins(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 10, 0, 0, 0));
-        form.addView(dateRow, matchWrap());
-        form.addView(labeled("出生年份", year));
+        form.addView(solarPicker, margins(matchWrap(), 0, 5, 0, 5));
+        form.addView(lunarPicker, margins(matchWrap(), 0, 5, 0, 5));
         form.addView(lunarOptions, margins(matchWrap(), 0, 5, 0, 5));
         form.addView(febOptions, margins(matchWrap(), 0, 5, 0, 5));
         form.addView(sectionLabel("提醒与备注"));
-        form.addView(labeled("提醒天数", reminderDays));
+        form.addView(labeled("什么时候提醒我", reminderPicker));
         form.addView(labeled("备注", notes));
         form.addView(active);
 
+        Runnable updateSolarDate = () -> solarDateSummary.setText(rememberSolarYear.isChecked()
+                ? solarDate[0] + "年" + solarDate[1] + "月" + solarDate[2] + "日"
+                : solarDate[1] + "月" + solarDate[2] + "日 · 未记录出生年份");
+        rememberSolarYear.setOnCheckedChangeListener((button, checked) -> updateSolarDate.run());
+        relationship.setOnItemSelectedListener(new SimpleSelectedListener(() ->
+                customRelationship.setVisibility(relationship.getSelectedItemPosition() == RELATIONSHIP_CHOICES.length - 1 ? View.VISIBLE : View.GONE)));
+        leap.setOnCheckedChangeListener((button, checked) -> leapPolicyBlock.setVisibility(checked ? View.VISIBLE : View.GONE));
         Runnable updateOptions = () -> {
             boolean lunar = calendar.getSelectedItemPosition() == 1;
+            solarPicker.setVisibility(lunar ? View.GONE : View.VISIBLE);
+            lunarPicker.setVisibility(lunar ? View.VISIBLE : View.GONE);
             lunarOptions.setVisibility(lunar ? View.VISIBLE : View.GONE);
-            febOptions.setVisibility(!lunar && value(month, 0) == 2 && value(day, 0) == 29 ? View.VISIBLE : View.GONE);
+            leapPolicyBlock.setVisibility(leap.isChecked() ? View.VISIBLE : View.GONE);
+            shortPolicyBlock.setVisibility(lunarDay.getSelectedItemPosition() == 29 ? View.VISIBLE : View.GONE);
+            febOptions.setVisibility(!lunar && solarDate[1] == 2 && solarDate[2] == 29 ? View.VISIBLE : View.GONE);
         };
         calendar.setOnItemSelectedListener(new SimpleSelectedListener(updateOptions));
-        month.setOnFocusChangeListener((view, focused) -> { if (!focused) updateOptions.run(); });
-        day.setOnFocusChangeListener((view, focused) -> { if (!focused) updateOptions.run(); });
+        lunarDay.setOnItemSelectedListener(new SimpleSelectedListener(updateOptions));
+        chooseSolarDate.setOnClickListener(view -> {
+            DatePickerDialog picker = new DatePickerDialog(this, (datePicker, selectedYear, selectedMonth, selectedDay) -> {
+                solarDate[0] = selectedYear;
+                solarDate[1] = selectedMonth + 1;
+                solarDate[2] = selectedDay;
+                rememberSolarYear.setChecked(true);
+                updateSolarDate.run();
+                updateOptions.run();
+            }, solarDate[0], solarDate[1] - 1, solarDate[2]);
+            picker.getDatePicker().setMinDate(LocalDate.of(1900, 1, 1).atStartOfDay(CHINA_ZONE).toInstant().toEpochMilli());
+            picker.getDatePicker().setMaxDate(LocalDate.now(CHINA_ZONE).plusDays(1).atStartOfDay(CHINA_ZONE).toInstant().toEpochMilli() - 1);
+            picker.show();
+        });
+        updateSolarDate.run();
+        customRelationship.setVisibility(usesCustomRelationship ? View.VISIBLE : View.GONE);
         updateOptions.run();
 
         AlertDialog dialog = new AlertDialog.Builder(this)
@@ -347,12 +448,27 @@ public final class MainActivity extends Activity {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
                 try {
                     draft.name = name.getText().toString();
-                    draft.relationship = relationship.getText().toString();
+                    draft.relationship = relationship.getSelectedItemPosition() == RELATIONSHIP_CHOICES.length - 1
+                            ? customRelationship.getText().toString().trim()
+                            : RELATIONSHIP_CHOICES[relationship.getSelectedItemPosition()];
+                    if (draft.relationship.isBlank()) throw new IllegalArgumentException("请输入自定义关系");
                     draft.calendarType = calendar.getSelectedItemPosition() == 1 ? "lunar" : "solar";
-                    draft.month = requiredNumber(month, "月份");
-                    draft.day = requiredNumber(day, "日期");
-                    draft.birthYear = year.getText().toString().trim().isEmpty() ? null : requiredNumber(year, "出生年份");
-                    draft.reminderDays = parseReminderDays(reminderDays.getText().toString());
+                    if (draft.calendarType.equals("solar")) {
+                        draft.month = solarDate[1];
+                        draft.day = solarDate[2];
+                        draft.birthYear = rememberSolarYear.isChecked() ? solarDate[0] : null;
+                    } else {
+                        draft.month = lunarMonth.getSelectedItemPosition() + 1;
+                        draft.day = lunarDay.getSelectedItemPosition() + 1;
+                        draft.birthYear = lunarYears.get(lunarYear.getSelectedItemPosition());
+                    }
+                    List<Integer> selectedReminderDays = new ArrayList<>();
+                    for (int index = 0; index < REMINDER_CHOICES.length; index++) {
+                        if (reminderChecks.get(index).isChecked()) selectedReminderDays.add(REMINDER_CHOICES[index]);
+                    }
+                    selectedReminderDays.addAll(parseCustomReminderDays(customReminderDays.getText().toString()));
+                    if (selectedReminderDays.isEmpty()) throw new IllegalArgumentException("请至少选择或填写一个提醒时间");
+                    draft.reminderDays = Person.normalizeReminderDays(selectedReminderDays);
                     draft.notes = notes.getText().toString();
                     draft.active = active.isChecked();
                     draft.leapMonth = draft.calendarType.equals("lunar") && leap.isChecked();
@@ -583,6 +699,13 @@ public final class MainActivity extends Activity {
         return view;
     }
 
+    private TextView helperText(String value) {
+        TextView view = text(value, 11, false);
+        view.setTextColor(getColor(R.color.muted));
+        view.setLineSpacing(0, 1.25f);
+        return view;
+    }
+
     private Button primaryButton(String label) {
         Button value = baseButton(label);
         value.setTextColor(Color.WHITE);
@@ -753,9 +876,9 @@ public final class MainActivity extends Activity {
         return 0;
     }
 
-    private static int value(EditText field, int fallback) {
-        try { return Integer.parseInt(field.getText().toString().trim()); }
-        catch (NumberFormatException error) { return fallback; }
+    private static int exactIndexOf(String[] values, String target) {
+        for (int index = 0; index < values.length; index++) if (values[index].equals(target)) return index;
+        return -1;
     }
 
     private static int requiredNumber(EditText field, String label) {
@@ -763,20 +886,40 @@ public final class MainActivity extends Activity {
         catch (NumberFormatException error) { throw new IllegalArgumentException(label + "必须是整数"); }
     }
 
-    private static List<Integer> parseReminderDays(String value) {
+    private static List<Integer> parseCustomReminderDays(String value) {
         List<Integer> result = new ArrayList<>();
         for (String part : value.trim().split("[,，\\s]+")) {
             if (part.isBlank()) continue;
-            try { result.add(Integer.parseInt(part)); }
-            catch (NumberFormatException error) { throw new IllegalArgumentException("提醒天数格式无效，请用逗号分隔"); }
+            try {
+                int day = Integer.parseInt(part);
+                if (day < 0 || day > 60) throw new IllegalArgumentException("提醒天数需为 0 到 60 的整数");
+                result.add(day);
+            } catch (NumberFormatException error) {
+                throw new IllegalArgumentException("提醒天数格式无效，请填写整数并用逗号分隔，例如 14,2");
+            }
         }
-        return Person.normalizeReminderDays(result);
+        return result;
     }
 
-    private static String joinNumbers(List<Integer> values) {
+    private static String joinCustomReminderDays(List<Integer> values) {
         StringBuilder result = new StringBuilder();
-        for (Integer value : values) { if (result.length() > 0) result.append(','); result.append(value); }
+        for (Integer value : values) {
+            boolean common = false;
+            for (int choice : REMINDER_CHOICES) if (choice == value) common = true;
+            if (common) continue;
+            if (result.length() > 0) result.append(',');
+            result.append(value);
+        }
         return result.toString();
+    }
+
+    private static List<Integer> birthYearChoices(Integer selectedYear) {
+        List<Integer> values = new ArrayList<>();
+        values.add(null);
+        int currentYear = LocalDate.now(CHINA_ZONE).getYear();
+        if (selectedYear != null && (selectedYear > currentYear || selectedYear < 1900)) values.add(selectedYear);
+        for (int year = currentYear; year >= 1900; year--) values.add(year);
+        return values;
     }
 
     private void toast(String value) { Toast.makeText(this, value == null ? "操作失败" : value, Toast.LENGTH_LONG).show(); }
@@ -859,4 +1002,3 @@ public final class MainActivity extends Activity {
         @Override public void onNothingSelected(AdapterView<?> parent) { }
     }
 }
-
