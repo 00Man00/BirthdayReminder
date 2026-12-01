@@ -291,18 +291,21 @@ public final class MainActivity extends Activity {
         scroll.addView(form);
 
         EditText name = edit(draft.name, "姓名");
+        int customRelationshipIndex = RELATIONSHIP_CHOICES.length - 1;
         int relationshipIndex = exactIndexOf(RELATIONSHIP_CHOICES, draft.relationship);
-        boolean usesCustomRelationship = relationshipIndex < 0;
-        if (usesCustomRelationship) relationshipIndex = RELATIONSHIP_CHOICES.length - 1;
+        boolean usesCustomRelationship = relationshipIndex < 0 || relationshipIndex == customRelationshipIndex;
+        if (usesCustomRelationship) relationshipIndex = customRelationshipIndex;
         Spinner relationship = spinner(RELATIONSHIP_CHOICES, relationshipIndex);
         EditText customRelationship = edit(usesCustomRelationship ? draft.relationship : "", "例如：老师、表姐");
+        LinearLayout customRelationshipBlock = labeled("自定义关系（可不填）", customRelationship);
         Spinner calendar = spinner(new String[]{"公历", "农历"}, draft.calendarType.equals("lunar") ? 1 : 0);
 
         int initialSolarYear = draft.birthYear == null
                 ? (draft.month == 2 && draft.day == 29 ? 2000 : LocalDate.now(CHINA_ZONE).getYear() - 25)
                 : draft.birthYear;
         int safeSolarMonth = Math.max(1, Math.min(12, draft.month));
-        int safeSolarDay = Math.max(1, Math.min(draft.day, YearMonth.of(initialSolarYear, safeSolarMonth).lengthOfMonth()));
+        // The recurring month and day must survive editing even if an old birth year is inconsistent.
+        int safeSolarDay = Math.max(1, Math.min(draft.day, YearMonth.of(2000, safeSolarMonth).lengthOfMonth()));
         int[] solarDate = {initialSolarYear, safeSolarMonth, safeSolarDay};
         TextView solarDateSummary = text("", 16, true);
         solarDateSummary.setTextColor(getColor(R.color.plum));
@@ -312,7 +315,7 @@ public final class MainActivity extends Activity {
         solarPicker.setPadding(dp(14), dp(13), dp(14), dp(12));
         solarPicker.setBackground(roundRect(getColor(R.color.cream), 13));
         solarPicker.addView(solarDateSummary);
-        solarPicker.addView(helperText("在日历中选择年月日；不想记录年龄时，可关闭“保存出生年份”。"), margins(matchWrap(), 0, 6, 0, 7));
+        solarPicker.addView(helperText("在日历中选择年月日。勾选下方选项才会保存出生年份。"), margins(matchWrap(), 0, 6, 0, 7));
         solarPicker.addView(chooseSolarDate, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(43)));
         solarPicker.addView(rememberSolarYear);
 
@@ -390,7 +393,7 @@ public final class MainActivity extends Activity {
         form.addView(sectionLabel("基本信息"));
         form.addView(labeled("姓名", name));
         form.addView(labeled("关系", relationship));
-        form.addView(labeled("自定义关系", customRelationship));
+        form.addView(customRelationshipBlock);
         form.addView(sectionLabel("生日信息"));
         form.addView(labeled("生日类型", calendar));
         form.addView(solarPicker, margins(matchWrap(), 0, 5, 0, 5));
@@ -407,7 +410,7 @@ public final class MainActivity extends Activity {
                 : solarDate[1] + "月" + solarDate[2] + "日 · 未记录出生年份");
         rememberSolarYear.setOnCheckedChangeListener((button, checked) -> updateSolarDate.run());
         relationship.setOnItemSelectedListener(new SimpleSelectedListener(() ->
-                customRelationship.setVisibility(relationship.getSelectedItemPosition() == RELATIONSHIP_CHOICES.length - 1 ? View.VISIBLE : View.GONE)));
+                customRelationshipBlock.setVisibility(relationship.getSelectedItemPosition() == customRelationshipIndex ? View.VISIBLE : View.GONE)));
         leap.setOnCheckedChangeListener((button, checked) -> leapPolicyBlock.setVisibility(checked ? View.VISIBLE : View.GONE));
         Runnable updateOptions = () -> {
             boolean lunar = calendar.getSelectedItemPosition() == 1;
@@ -421,20 +424,23 @@ public final class MainActivity extends Activity {
         calendar.setOnItemSelectedListener(new SimpleSelectedListener(updateOptions));
         lunarDay.setOnItemSelectedListener(new SimpleSelectedListener(updateOptions));
         chooseSolarDate.setOnClickListener(view -> {
+            int pickerYear = solarDate[0];
+            if (solarDate[2] > YearMonth.of(pickerYear, solarDate[1]).lengthOfMonth()) pickerYear = 2000;
             DatePickerDialog picker = new DatePickerDialog(this, (datePicker, selectedYear, selectedMonth, selectedDay) -> {
                 solarDate[0] = selectedYear;
                 solarDate[1] = selectedMonth + 1;
                 solarDate[2] = selectedDay;
-                rememberSolarYear.setChecked(true);
                 updateSolarDate.run();
                 updateOptions.run();
-            }, solarDate[0], solarDate[1] - 1, solarDate[2]);
-            picker.getDatePicker().setMinDate(LocalDate.of(1900, 1, 1).atStartOfDay(CHINA_ZONE).toInstant().toEpochMilli());
-            picker.getDatePicker().setMaxDate(LocalDate.now(CHINA_ZONE).plusDays(1).atStartOfDay(CHINA_ZONE).toInstant().toEpochMilli() - 1);
+            }, pickerYear, solarDate[1] - 1, solarDate[2]);
+            ZoneId deviceZone = ZoneId.systemDefault();
+            int maxYear = Math.max(pickerYear, LocalDate.now(deviceZone).getYear());
+            picker.getDatePicker().setMinDate(LocalDate.of(1900, 1, 1).atStartOfDay(deviceZone).toInstant().toEpochMilli());
+            picker.getDatePicker().setMaxDate(LocalDate.of(maxYear, 12, 31).atStartOfDay(deviceZone).toInstant().toEpochMilli());
             picker.show();
         });
         updateSolarDate.run();
-        customRelationship.setVisibility(usesCustomRelationship ? View.VISIBLE : View.GONE);
+        customRelationshipBlock.setVisibility(usesCustomRelationship ? View.VISIBLE : View.GONE);
         updateOptions.run();
 
         AlertDialog dialog = new AlertDialog.Builder(this)
@@ -448,10 +454,9 @@ public final class MainActivity extends Activity {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
                 try {
                     draft.name = name.getText().toString();
-                    draft.relationship = relationship.getSelectedItemPosition() == RELATIONSHIP_CHOICES.length - 1
+                    draft.relationship = relationship.getSelectedItemPosition() == customRelationshipIndex
                             ? customRelationship.getText().toString().trim()
                             : RELATIONSHIP_CHOICES[relationship.getSelectedItemPosition()];
-                    if (draft.relationship.isBlank()) throw new IllegalArgumentException("请输入自定义关系");
                     draft.calendarType = calendar.getSelectedItemPosition() == 1 ? "lunar" : "solar";
                     if (draft.calendarType.equals("solar")) {
                         draft.month = solarDate[1];
