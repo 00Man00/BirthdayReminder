@@ -6,9 +6,28 @@ import com.nlf.calendar.LunarYear;
 import com.nlf.calendar.Solar;
 
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 
 final class BirthdayCalculator {
+    static final class Upcoming {
+        final Person person;
+        final Occurrence occurrence;
+
+        Upcoming(Person person, Occurrence occurrence) {
+            this.person = person;
+            this.occurrence = occurrence;
+        }
+
+        Integer ageAtBirthday() {
+            if (person.birthYear == null || person.birthYear > occurrence.sourceYear) return null;
+            return occurrence.sourceYear - person.birthYear;
+        }
+    }
+
     static final class Occurrence {
         final LocalDate date;
         final int sourceYear;
@@ -27,9 +46,44 @@ final class BirthdayCalculator {
 
     private BirthdayCalculator() { }
 
+    static Upcoming nextUpcoming(List<Person> people, LocalDate today) {
+        Upcoming next = null;
+        for (Person person : people) {
+            if (!person.active) continue;
+            try {
+                Occurrence occurrence = nextOccurrence(person, today);
+                if (next == null || occurrence.date.isBefore(next.occurrence.date)) {
+                    next = new Upcoming(person, occurrence);
+                }
+            } catch (IllegalArgumentException ignored) {
+                // An invalid saved birthday should not hide the rest of the list.
+            }
+        }
+        return next;
+    }
+
     static Occurrence nextOccurrence(Person person, LocalDate onOrAfter) {
         if (person.calendarType.equals("solar")) return nextSolar(person, onOrAfter);
         return nextLunar(person, onOrAfter);
+    }
+
+    static List<Upcoming> inMonth(List<Person> people, YearMonth month) {
+        List<Upcoming> birthdays = new ArrayList<>();
+        LocalDate monthStart = month.atDay(1);
+        LocalDate monthEnd = month.atEndOfMonth();
+        for (Person person : people) {
+            try {
+                Occurrence occurrence = nextOccurrence(person, monthStart);
+                if (!occurrence.date.isAfter(monthEnd)
+                        && (person.birthYear == null || occurrence.sourceYear >= person.birthYear)) {
+                    birthdays.add(new Upcoming(person, occurrence));
+                }
+            } catch (IllegalArgumentException ignored) {
+                // A bad date should not hide other birthdays in the month.
+            }
+        }
+        birthdays.sort(Comparator.comparing(birthday -> birthday.occurrence.date));
+        return birthdays;
     }
 
     private static Occurrence nextSolar(Person person, LocalDate from) {
@@ -56,7 +110,10 @@ final class BirthdayCalculator {
     private static Occurrence nextLunar(Person person, LocalDate from) {
         Solar start = Solar.fromYmd(from.getYear(), from.getMonthValue(), from.getDayOfMonth());
         int firstLunarYear = start.getLunar().getYear();
-        for (int lunarYear = firstLunarYear; lunarYear <= firstLunarYear + 40; lunarYear++) {
+        // A short twelfth month can move a lunar birthday into the next lunar year.
+        int earliestYear = person.month == 12 && person.day == 30 && person.shortMonthPolicy.equals("next_month_first")
+                ? firstLunarYear - 1 : firstLunarYear;
+        for (int lunarYear = earliestYear; lunarYear <= firstLunarYear + 40; lunarYear++) {
             int month = person.month;
             if (person.leapMonth) {
                 boolean matchingLeapMonth = LunarYear.fromYear(lunarYear).getLeapMonth() == person.month;
