@@ -5,6 +5,8 @@
 > 仓库：`00Man00/BirthdayReminder`  
 > 技术栈：Vinext / React、Cloudflare D1、OpenAI Sites、Resend、GitHub Actions
 
+> 中国大陆 Android 正式方案位于 `codex/android-offline-mainland`：联系人和提醒保存在手机本地，不访问 `chatgpt.site`，无需梯子。详见 [Android 实施说明](docs/ANDROID_APP_IMPLEMENTATION.md)。现有网页部署作为历史版本保留。
+
 ## 能做什么
 
 - 添加、编辑和删除人物，记录姓名、关系、备注与生日。
@@ -13,10 +15,11 @@
 - 根据公历或农历规则自动计算并更新“下一次生日”，跨年无需手工调整。
 - 使用 Resend 发邮件；本地开发可使用 `EMAIL_MODE=console`，只在终端预览而不真正发送（预览包含测试收件信息，请保持终端私密）。
 - 定时任务在后台运行，无需每天打开网站；发送记录用于避免同一提醒重复投递。
-- 使用 ChatGPT 登录。人物、设置和发送记录按稳定的 Sites 用户 ID 隔离，同一站点中的其他账号不能读取或修改你的数据。
-- 接收邮箱按用户保存在 D1 中，可以与 ChatGPT 登录邮箱不同；新用户默认使用登录邮箱。
+- 使用仅自己知道的访问口令登录，30 天内通常无需重复输入；认证不依赖短信服务，也没有验证码费用。
+- 接收邮箱保存在 D1 中；首次登录后设置邮箱并开启提醒。
 - 支持 JSON 导入和导出，适合备份、换电脑或迁移到新部署。
-- 部署后可在电脑、手机和平板浏览器访问；在同一个站点使用同一个 ChatGPT 账号即可看到同一份数据。
+- 部署后可在浏览器和 Android APK 中访问，登录后看到同一份数据。
+- Android 离线版无需登录或服务器；可导入网站 JSON，并通过本地通知及自己的 QQ/163 邮箱 SMTP 提醒。
 
 ## 开始之前
 
@@ -40,7 +43,7 @@
    Copy-Item .env.example .env.local
    ```
 
-2. 在 `.env.local` 中保留 `EMAIL_MODE=console`，并把 `CRON_SECRET` 换成一段仅用于本机的长随机值。首次需要真实发信时再填写 Resend 配置。
+2. 在 `.env.local` 中保留 `EMAIL_MODE=console`，设置至少 16 个字符的本地 `APP_LOGIN_PASSWORD`，并为 `SESSION_SECRET` 和 `CRON_SECRET` 分别设置随机长值。首次需要真实发信时再填写 Resend 配置。
 
 3. 确认 `.openai/hosting.json` 的 D1 逻辑绑定为 `DB`，再应用本地迁移：
 
@@ -54,7 +57,7 @@
    npm run dev
    ```
 
-   打开终端显示的本地地址。开发环境没有 Sites 身份头时，应用使用仅限本地的开发身份；它不是生产账号系统。
+   打开终端显示的本地地址，使用 `.env.local` 中的访问口令登录。应用没有免登录的开发身份；本地与生产应使用不同口令。
 
 数据库结构有变化时先生成并检查迁移，再重新应用：
 
@@ -103,9 +106,11 @@ Authorization: Bearer {CRON_SECRET}
 | --- | --- | --- |
 | `SITE_URL` | 是 | 已部署站点的 HTTPS 根地址，不要带 `/api/...` |
 | `CRON_SECRET` | 是 | 与 Sites 运行时中的 `CRON_SECRET` 完全一致，建议至少 32 个随机字节 |
-| `SITES_BYPASS_TOKEN` | 仅私有站点需要 | 绕过“使用 ChatGPT 登录”页面的 Sites bearer token |
+| `SITES_BYPASS_TOKEN` | 私有站点需要 | 绕过 Sites 私有访问门禁的 bearer token |
 
 私有 Sites 的 `SITES_BYPASS_TOKEN` **不会自动产生**。站点所有者必须明确要求 Sites 生成它，再手工保存到 GitHub Secret；生成新令牌会轮换并立即使旧令牌失效。工作流仅在此 Secret 非空时发送 `OAI-Sites-Authorization: Bearer …`，任务接口仍会另外校验 `CRON_SECRET`。
+
+将 Sites 访问模式完成安全迁移并改为公开后，在 GitHub Repository Variables 设置 `SITES_ACCESS_MODE=public`，此时工作流不再要求绕过令牌；未设置时按私有站点处理。不要在业务 API 鉴权和数据备份确认之前设为 `public`。
 
 提交工作流到默认分支后，在 **Actions → 念念生日提醒 → Run workflow** 手动运行一次，确认成功后再依赖定时执行。工作流不会打印密钥或响应正文。
 
@@ -115,12 +120,13 @@ GitHub 的计划任务不是实时 SLA：它只从默认分支运行，在高负
 
 推荐部署到 OpenAI Sites：
 
-1. 以私有站点发布，并让 Sites 为逻辑绑定 `DB` 创建/连接 D1；不要把真实数据库 ID 写进 `.openai/hosting.json`。
-2. 在 Sites 运行时环境中设置 `EMAIL_MODE=resend`、`RESEND_API_KEY`、`RESEND_FROM_EMAIL` 和 `CRON_SECRET`，敏感值标为 Secret。
-3. 保存并部署包含 `drizzle/` 迁移的新版本；运行时环境变更后也要重新部署一个已保存版本才会生效。
-4. 按上一节配置 GitHub Actions，并先手动触发验证。
+1. 先在现有私有站点导出 JSON 备份，并在迁移窗口内暂停旧账号的自动提醒。
+2. 在 Sites Secret 管理中配置 `APP_LOGIN_PASSWORD`、`SESSION_SECRET`，以及既有邮件与任务变量。
+3. 发布包含新增 `drizzle/` 迁移和新认证的版本；先保持 Sites 私有访问设置。
+4. 确认业务 API 未登录均返回 401，再将 Site 设置为可公开打开。页面可访问不代表生日资料可访问。
+5. 用私人访问口令登录后导入原 JSON，核对资料与提醒，再调整 GitHub Actions 的访问模式并进行端到端验收。
 
-Sites 提供 ChatGPT 身份和 D1 数据持久化。账号隔离以“同一个 Site 内的用户 ID”为边界：同一用户在不同 Site 的 ID 也不同。因此迁移到新 Site 时，请在旧站点导出 JSON，再在新站点用目标账号导入，不能假定账号 ID 会自动对应。
+完整步骤与 Android 真机验收见 [Android 实施说明](docs/ANDROID_APP_IMPLEMENTATION.md)。
 
 完整的发布、迁移、备份、轮换密钥和回滚步骤见 [运维与迁移指南](docs/OPERATIONS.md)。
 
@@ -128,7 +134,7 @@ Sites 提供 ChatGPT 身份和 D1 数据持久化。账号隔离以“同一个 
 
 - 在应用中选择“导出数据”，下载当前账号的 JSON；该文件包含人物和生日等隐私数据，默认**没有加密**。
 - 将文件保存到受保护的位置，不要提交到 GitHub、聊天附件或公开网盘。
-- 在新设备访问原站点时无需迁移；登录同一个 ChatGPT 账号即可。
+- 在新设备访问迁移后的同一站点时无需迁移；使用同一访问口令登录即可。
 - 只有更换站点/数据库，或需要恢复历史数据时，才在目标账号中使用“导入数据”。导入前先导出目标账号现有数据作为回滚点。
 
 ## Docker：本地可移植预览
@@ -170,7 +176,7 @@ curl --fail-with-body --request POST \
   http://localhost:3000/api/jobs/reminders
 ```
 
-还应手工验证：公历跨年、农历跨年、农历闰月、`[7, 0]` 两次提醒、重复触发不重复发送、不同 ChatGPT 账号互不可见、JSON 导入导出往返。
+还应手工验证：公历跨年、农历跨年、农历闰月、`[7, 0]` 两次提醒、重复触发不重复发送、未登录数据 API 返回 401、JSON 导入导出往返及真机登录保持。
 
 ## 常见问题
 
@@ -180,13 +186,13 @@ curl --fail-with-body --request POST \
 - **Resend 返回 403**：发件地址通常不在已验证域名，或仍在用只允许测试账号收件的 `resend.dev`。
 - **没有收到邮件**：先看 Actions 最近一次运行，再核对人物的下一次生日、提醒日、收件邮箱和垃圾邮件箱；用 `EMAIL_MODE=console` 在本地确认匹配结果。
 - **任务偶尔晚到**：GitHub schedule 允许延迟；北京时间 09 点增加了检查次数，次日还可补发前一天漏掉的节点，但对严格时效应使用更可靠的外部调度器。
-- **换电脑后看不到数据**：如果访问的是原部署，请确认登录了同一个 ChatGPT 账号；如果创建了新 Site，需要从旧 Site 导出再导入。
+- **换设备后看不到数据**：确认打开的是同一 Site 并已使用访问口令登录；从旧 ChatGPT 身份迁移时需要先导出再导入。
 
 更多排查顺序和安全注意事项见 [docs/OPERATIONS.md](docs/OPERATIONS.md)。
 
 ## 安全与隐私
 
-姓名、关系、生日和收件邮箱都是敏感个人信息。生产环境应保持站点私有，最小化共享范围，并定期导出备份。不要在日志中输出生日清单、邮件正文、API Key、`CRON_SECRET` 或 Sites 绕过令牌。JSON 导出、D1 数据和发送给 Resend 的邮件内容会进入各自的存储/处理边界；部署者应据此告知使用者并遵守适用的隐私规则。
+姓名、关系、生日和收件邮箱都是敏感个人信息。Android 登录页需要可公开打开，但所有资料 API 必须依赖应用会话授权；定期导出备份。不要在日志中输出生日清单、邮件正文、访问口令、Cookie、API Key 或 `CRON_SECRET`。JSON 导出、D1 数据和发送给 Resend 的邮件内容会进入各自的存储/处理边界。
 
 安全模型、密钥轮换和事件处置详见 [运维与迁移指南](docs/OPERATIONS.md#隐私与安全清单)。
 

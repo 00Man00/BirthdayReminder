@@ -154,6 +154,32 @@ export const emailTestLog = sqliteTable("email_test_log", {
   lastSentAt: text("last_sent_at").notNull(),
 });
 
+export const appUsers = sqliteTable("app_users", {
+  id: text("id").primaryKey(),
+  displayName: text("display_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const authSessions = sqliteTable("auth_sessions", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => appUsers.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: text("expires_at").notNull(),
+  revokedAt: text("revoked_at"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  lastSeenAt: text("last_seen_at"),
+}, (table) => [
+  uniqueIndex("uniq_auth_sessions_token_hash").on(table.tokenHash),
+  index("idx_auth_sessions_user_expiry").on(table.userId, table.expiresAt),
+]);
+
+export const authRateLimits = sqliteTable("auth_rate_limits", {
+  key: text("key").primaryKey(),
+  windowStart: text("window_start").notNull(),
+  count: integer("count").notNull().default(0),
+});
+
 export type UserSettingsRow = typeof userSettings.$inferSelect;
 export type PersonRow = typeof people.$inferSelect;
 export type NotificationLogRow = typeof notificationLog.$inferSelect;

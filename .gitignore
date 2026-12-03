@@ -31,6 +31,14 @@
 !.dev.vars.example
 *.pem
 *.key
+*.jks
+*.keystore
+
+# Android local build products and signing state
+/android/.gradle/
+/android/**/build/
+/android/local.properties
+/android/.cxx/
 
 # Cloudflare Wrangler / Miniflare / local D1 state
 /.wrangler/

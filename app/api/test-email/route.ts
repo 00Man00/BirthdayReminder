@@ -1,4 +1,4 @@
-import { requireChatGPTApiUser } from "@/app/chatgpt-auth";
+import { requireAppUser } from "@/app/auth/session";
 import { getD1 } from "@/db";
 import { EmailConfigurationError, sendBirthdayEmail } from "@/lib/email";
 import { ApiError, noStoreJson, routeErrorResponse } from "@/lib/http";
@@ -11,7 +11,7 @@ export async function POST(request: Request): Promise<Response> {
   let claimedAt: string | null = null;
   let claimedUserId: string | null = null;
   try {
-    const user = requireChatGPTApiUser(request);
+    const user = await requireAppUser(request);
     const settings = await ensureUserSettings(user);
     const now = new Date();
     claimedAt = now.toISOString();

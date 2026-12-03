@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { requireChatGPTApiUser } from "@/app/chatgpt-auth";
+import { requireAppUser } from "@/app/auth/session";
 import { getDb } from "@/db";
 import { people } from "@/db/schema";
 import { ApiError, noStoreJson, readJsonObject, routeErrorResponse } from "@/lib/http";
@@ -20,7 +20,7 @@ export async function GET(
   context: RouteContext,
 ): Promise<Response> {
   try {
-    const user = requireChatGPTApiUser(request);
+    const user = await requireAppUser(request);
     const settings = await ensureUserSettings(user);
     const { id } = await context.params;
     const row = await findOwnedPerson(user.userId, id);
@@ -38,7 +38,7 @@ export async function PUT(
   context: RouteContext,
 ): Promise<Response> {
   try {
-    const user = requireChatGPTApiUser(request);
+    const user = await requireAppUser(request);
     const settings = await ensureUserSettings(user);
     const { id } = await context.params;
     const current = await findOwnedPerson(user.userId, id);
@@ -64,7 +64,7 @@ export async function DELETE(
   context: RouteContext,
 ): Promise<Response> {
   try {
-    const user = requireChatGPTApiUser(request);
+    const user = await requireAppUser(request);
     await ensureUserSettings(user);
     const { id } = await context.params;
     const [deleted] = await getDb()

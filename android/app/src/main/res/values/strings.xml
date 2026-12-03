@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">念念</string>
+    <string name="notification_channel_name">生日提醒</string>
+    <string name="widget_name">念念生日倒计时</string>
+    <string name="widget_description">在桌面查看下一次生日和剩余天数</string>
+    <string name="widget_heading">下次生日</string>
+    <string name="widget_empty">暂无生日</string>
+    <string name="widget_open">点击打开念念</string>
+    <string name="widget_today">就是今天</string>
+    <string name="widget_days_left">还有 %1$d 天</string>
+    <string name="widget_person_and_date">%1$d月%2$d日 · %3$s</string>
+</resources>

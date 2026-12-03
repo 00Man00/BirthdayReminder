@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import type { ChatGPTUser } from "@/app/chatgpt-auth";
+import type { AppUser } from "@/app/auth/session";
 import { ensureDatabase, getDb } from "@/db";
 import { userSettings, type UserSettingsRow } from "@/db/schema";
 import { ApiError } from "@/lib/http";
@@ -17,7 +17,7 @@ export type SettingsApi = {
 };
 
 export async function ensureUserSettings(
-  user: ChatGPTUser,
+  user: Pick<AppUser, "userId" | "displayName" | "email">,
 ): Promise<UserSettingsRow> {
   await ensureDatabase();
   const db = getDb();
@@ -30,7 +30,7 @@ export async function ensureUserSettings(
       displayName: user.displayName,
       timezone: "Asia/Shanghai",
       reminderHour: 9,
-      enabled: true,
+      enabled: Boolean(user.email),
       createdAt: now,
       updatedAt: now,
     })
@@ -60,7 +60,7 @@ export function serializeSettings(row: UserSettingsRow): SettingsApi {
 }
 
 export async function updateUserSettings(
-  user: ChatGPTUser,
+  user: Pick<AppUser, "userId" | "displayName" | "email">,
   payload: Record<string, unknown>,
 ): Promise<UserSettingsRow> {
   const current = await ensureUserSettings(user);

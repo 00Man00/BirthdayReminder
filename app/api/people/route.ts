@@ -1,4 +1,4 @@
-import { requireChatGPTApiUser } from "@/app/chatgpt-auth";
+import { requireAppUser } from "@/app/auth/session";
 import { getDb } from "@/db";
 import { people } from "@/db/schema";
 import { noStoreJson, readJsonObject, routeErrorResponse } from "@/lib/http";
@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request): Promise<Response> {
   try {
-    const user = requireChatGPTApiUser(request);
+    const user = await requireAppUser(request);
     const settings = await ensureUserSettings(user);
     const rows = await listOwnedPeople(user.userId);
     const today = todayForTimezone(settings.timezone);
@@ -27,7 +27,7 @@ export async function GET(request: Request): Promise<Response> {
 
 export async function POST(request: Request): Promise<Response> {
   try {
-    const user = requireChatGPTApiUser(request);
+    const user = await requireAppUser(request);
     const settings = await ensureUserSettings(user);
     const payload = await readJsonObject(request);
     const values = parsePersonPayload(payload);
