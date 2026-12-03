@@ -1,11 +1,13 @@
-# 念念 · BirthdayReminder
+# 念念 · Android 联网版（历史方案）
+
+此分支记录 Android WebView 与访问口令方案，应用依赖 Web 站点。当前 Android 版本见 [离线版说明](https://github.com/00Man00/BirthdayReminder/blob/codex/android-offline-mainland/README.md)，原 Web 版入口见 [项目首页](https://github.com/00Man00/BirthdayReminder/tree/main)。
 
 **念念**是一款不会要求你每天登录检查的生日提醒工具：把重要的人和生日存好，系统会按每个人的提醒计划自动计算下一次生日，并通过邮件提醒你准备礼物或当天送上祝福。
 
 > 仓库：`00Man00/BirthdayReminder`  
 > 技术栈：Vinext / React、Cloudflare D1、OpenAI Sites、Resend、GitHub Actions
 
-> Android 与单用户口令登录代码正在新分支开发，现有生产 Site 尚未迁移。部署前务必按 [Android 实施说明](docs/ANDROID_APP_IMPLEMENTATION.md)备份并核对原有资料。
+> 本分支保留访问口令登录方案的历史文档。Web 版维护流程见 [默认分支的运维指南](https://github.com/00Man00/BirthdayReminder/blob/main/docs/OPERATIONS.md)。
 
 ## 能做什么
 
@@ -197,4 +199,4 @@ curl --fail-with-body --request POST \
 
 ## 许可证
 
-[MIT](LICENSE)
+00Man00 有权授权的项目自有代码采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。第三方组件沿用各自的许可证。此前有效授予的许可继续按原条款适用，原 MIT 文本见 [历史许可](LICENSE-MIT-HISTORY)。
