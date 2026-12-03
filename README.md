@@ -199,4 +199,4 @@ curl --fail-with-body --request POST \
 
 ## 许可证
 
-00Man00 有权授权的项目自有代码采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。第三方组件沿用各自的许可证。此前有效授予的许可继续按原条款适用，原 MIT 文本见 [历史许可](LICENSE-MIT-HISTORY)。
+项目自有代码采用 [PolyForm Noncommercial License 1.0.0（非商业许可）](LICENSE)。
