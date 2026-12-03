@@ -6,7 +6,7 @@
 
 [v0.9.2 源码](https://github.com/00Man00/BirthdayReminder/tree/f3b6bee29c2568e0cf3423a7f5e14a433fe4e37d) · [对应的 CI 构建](https://github.com/00Man00/BirthdayReminder/actions/runs/47027640469) · [v0.9.2 发布说明](https://github.com/00Man00/BirthdayReminder/releases/tag/v0.9.2) · [项目首页](https://github.com/00Man00/BirthdayReminder/tree/main)
 
-[下载 Android v0.9.2 签名安装包](https://github.com/00Man00/BirthdayReminder/releases/download/v0.9.2/niannian-android-v0.9.2.zip)。下载后解压 ZIP，打开其中的 APK。
+[下载 Android v0.9.2 签名安装包（非商业许可）](https://github.com/00Man00/BirthdayReminder/releases/download/v0.9.2/niannian-android-v0.9.2-noncommercial.zip)。下载后解压 ZIP，打开其中的 APK。
 
 ## v0.9.2 更新
 
