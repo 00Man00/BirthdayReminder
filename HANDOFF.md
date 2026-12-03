@@ -103,7 +103,7 @@
 - Dockerfile 与 `docker-compose.yml`。
 - `docs/OPERATIONS.md`。
 - `docs/wrangler.local.jsonc`。
-- MIT License。
+- 项目自有代码采用 [PolyForm Noncommercial License 1.0.0（非商业许可）](LICENSE)。
 - `.gitignore` 已排除依赖、构建产物、本地 D1、日志、备份和真实环境变量。
 
 ## 4. 当前状态与已知问题
