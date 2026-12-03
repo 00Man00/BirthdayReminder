@@ -8,7 +8,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
-import android.graphics.Color;
 import android.os.Bundle;
 import android.util.Log;
 import android.util.TypedValue;
@@ -90,27 +89,23 @@ public final class BirthdayWidget extends AppWidgetProvider {
             PendingIntent openApp = PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE);
             for (int id : ids) {
                 LayoutSize size = layoutSize(context, manager.getAppWidgetOptions(id));
-                Bitmap photo = WidgetBackground.forWidget(context, id, size.widthDp, size.heightDp);
-                RemoteViews views = buildViews(context, next, today, size, photo);
+                WidgetBackground background = WidgetBackground.load(context, id);
+                Bitmap photo = background.style.transparency == 100 ? null
+                        : WidgetBackground.renderPhoto(context, background.photo, size, background.style.blur);
+                RemoteViews views = buildViews(context, next, today, size, photo, background.style);
                 views.setOnClickPendingIntent(R.id.widget_card, openApp);
                 manager.updateAppWidget(id, views);
             }
         }
     }
 
-    static RemoteViews buildViews(Context context, BirthdayCalculator.Upcoming next, LocalDate today, LayoutSize size, Bitmap photo) {
+    static RemoteViews buildViews(Context context, BirthdayCalculator.Upcoming next, LocalDate today,
+                                  LayoutSize size, Bitmap photo, WidgetStyle style) {
         boolean compact = size.compact;
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.birthday_widget);
         views.setViewVisibility(R.id.widget_label, compact ? View.GONE : View.VISIBLE);
-        views.setViewVisibility(R.id.widget_mark, compact ? View.GONE : View.VISIBLE);
         views.setTextViewTextSize(R.id.widget_countdown, TypedValue.COMPLEX_UNIT_SP, compact ? 17 : 24);
-        boolean hasPhoto = photo != null;
-        views.setImageViewBitmap(R.id.widget_photo, photo);
-        views.setViewVisibility(R.id.widget_photo, hasPhoto ? View.VISIBLE : View.GONE);
-        views.setViewVisibility(R.id.widget_shade, hasPhoto ? View.VISIBLE : View.GONE);
-        views.setTextColor(R.id.widget_label, hasPhoto ? Color.WHITE : context.getColor(R.color.amber));
-        views.setTextColor(R.id.widget_countdown, hasPhoto ? Color.WHITE : context.getColor(R.color.on_brand));
-        views.setTextColor(R.id.widget_detail, hasPhoto ? Color.WHITE : context.getColor(R.color.on_brand_muted));
+        applyAppearance(views, size, photo, style);
         if (next != null) {
             LocalDate date = next.occurrence.date;
             long days = next.occurrence.daysFrom(today);
@@ -124,6 +119,19 @@ public final class BirthdayWidget extends AppWidgetProvider {
             views.setTextViewText(R.id.widget_detail, context.getString(R.string.widget_open));
         }
         return views;
+    }
+
+    static void applyAppearance(RemoteViews views, LayoutSize layout, Bitmap photo, WidgetStyle style) {
+        boolean showPhoto = photo != null && style.transparency < 100;
+        views.setInt(R.id.widget_surface, "setBackgroundColor", style.tone.surface);
+        views.setImageViewBitmap(R.id.widget_photo, showPhoto ? photo : null);
+        views.setInt(R.id.widget_photo, "setImageAlpha", style.imageAlpha());
+        views.setViewVisibility(R.id.widget_photo, showPhoto ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(R.id.widget_mark, layout.compact || showPhoto ? View.GONE : View.VISIBLE);
+        views.setInt(R.id.widget_caption, "setBackgroundResource", showPhoto ? style.tone.caption : 0);
+        views.setTextColor(R.id.widget_label, style.tone.secondary);
+        views.setTextColor(R.id.widget_countdown, style.tone.foreground);
+        views.setTextColor(R.id.widget_detail, style.tone.secondary);
     }
 
     static LayoutSize layoutSize(Context context, Bundle options) {

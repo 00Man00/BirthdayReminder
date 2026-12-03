@@ -8,6 +8,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.util.AtomicFile;
 
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -16,27 +18,44 @@ import java.io.InputStream;
 
 final class WidgetBackground {
     private static final int STORED_LONG_EDGE = 640;
+    final Bitmap photo;
+    final WidgetStyle style;
 
-    private WidgetBackground() { }
+    private WidgetBackground(Bitmap photo, WidgetStyle style) {
+        this.photo = photo;
+        this.style = style;
+    }
 
-    static Bitmap load(Context context, int id) {
-        try (FileInputStream input = fileFor(context, id).openRead()) {
+    static WidgetBackground load(Context context, int id) {
+        try (DataInputStream input = new DataInputStream(fileFor(context, id, ".background").openRead())) {
+            WidgetStyle style = new WidgetStyle(
+                    WidgetStyle.Tone.valueOf(input.readUTF()), input.readUnsignedByte(), input.readUnsignedByte());
+            Bitmap photo = input.readBoolean() ? BitmapFactory.decodeStream(input) : null;
+            return new WidgetBackground(photo, style);
+        } catch (IOException | IllegalArgumentException error) {
+            return new WidgetBackground(loadLegacyPhoto(context, id), WidgetStyle.DEFAULT);
+        }
+    }
+
+    private static Bitmap loadLegacyPhoto(Context context, int id) {
+        try (FileInputStream input = fileFor(context, id, ".png").openRead()) {
             return BitmapFactory.decodeStream(input);
         } catch (IOException error) {
             return null;
         }
     }
 
-    static Bitmap forWidget(Context context, int id, int widthDp, int heightDp) {
-        Bitmap source = load(context, id);
+    static Bitmap renderPhoto(Context context, Bitmap source, BirthdayWidget.LayoutSize layout, int blur) {
         if (source == null) return null;
         float density = context.getResources().getDisplayMetrics().density;
-        // Send a smaller copy of the entire photo to the launcher.
-        int maxWidth = Math.max(1, Math.min(400, (int) (widthDp * density * 0.8f)));
-        int maxHeight = Math.max(1, Math.min(180, (int) (heightDp * density * 0.8f)));
+        // Keep the whole photo and limit the size sent through RemoteViews.
+        int maxWidth = Math.max(1, Math.min(400, (int) (layout.widthDp * density)));
+        int maxHeight = Math.max(1, Math.min(240, (int) (layout.heightDp * density)));
         int[] size = fitSize(source.getWidth(), source.getHeight(), maxWidth, maxHeight);
-        Bitmap result = Bitmap.createScaledBitmap(source, size[0], size[1], true);
-        if (result != source) source.recycle();
+        Bitmap scaled = Bitmap.createScaledBitmap(source, size[0], size[1], true);
+        if (blur == 0) return scaled;
+        Bitmap result = WidgetPhotoBlur.apply(scaled, blur);
+        if (scaled != source) scaled.recycle();
         return result;
     }
 
@@ -45,13 +64,21 @@ final class WidgetBackground {
         return new int[]{Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))};
     }
 
-    static void save(Context context, int id, Bitmap photo) throws IOException {
-        AtomicFile file = fileFor(context, id);
+    static void save(Context context, int id, Bitmap photo, WidgetStyle style) throws IOException {
+        AtomicFile file = fileFor(context, id, ".background");
         FileOutputStream output = null;
         try {
             output = file.startWrite();
-            if (!photo.compress(Bitmap.CompressFormat.PNG, 100, output)) throw new IOException("Unable to save widget photo");
+            DataOutputStream data = new DataOutputStream(output);
+            data.writeUTF(style.tone.name());
+            data.writeByte(style.transparency);
+            data.writeByte(style.blur);
+            data.writeBoolean(photo != null);
+            if (photo != null && !photo.compress(Bitmap.CompressFormat.PNG, 100, data)) {
+                throw new IOException("Unable to save widget photo");
+            }
             file.finishWrite(output);
+            fileFor(context, id, ".png").delete();
         } catch (IOException | RuntimeException error) {
             if (output != null) file.failWrite(output);
             throw error;
@@ -59,11 +86,12 @@ final class WidgetBackground {
     }
 
     static void remove(Context context, int id) {
-        fileFor(context, id).delete();
+        fileFor(context, id, ".background").delete();
+        fileFor(context, id, ".png").delete();
     }
 
-    private static AtomicFile fileFor(Context context, int id) {
-        return new AtomicFile(new File(context.getFilesDir(), "birthday-widget-" + id + ".png"));
+    private static AtomicFile fileFor(Context context, int id, String extension) {
+        return new AtomicFile(new File(context.getFilesDir(), "birthday-widget-" + id + extension));
     }
 
     static Bitmap decode(Context context, Uri uri) throws IOException {
