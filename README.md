@@ -190,6 +190,11 @@ curl --fail-with-body --request POST \
 
 安全模型、密钥轮换和事件处置详见 [运维与迁移指南](docs/OPERATIONS.md#隐私与安全清单)。
 
-## 许可证
+## 许可证 | License
+本项目采用 PolyForm Noncommercial License 1.0.0。
+- 欢迎个人学习、研究及非商业使用。
+- 允许在许可证规定的范围内修改和分享源码。
+- 未经权利人另行授权，不得进行商业使用。
+This project is licensed under the PolyForm Noncommercial License 1.0.0. Commercial use requires separate authorization from the rights holder.
 
-[MIT](LICENSE)
+Copyright © 2026 00Man00.
