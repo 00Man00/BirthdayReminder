@@ -194,4 +194,4 @@ curl --fail-with-body --request POST \
 
 ## 许可证
 
-见 [项目许可证](../LICENSE) 与 [历史许可](../LICENSE-MIT-HISTORY)。
+项目自有代码采用 [PolyForm Noncommercial License 1.0.0（非商业许可）](../LICENSE)。
