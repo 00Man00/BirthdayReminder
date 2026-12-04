@@ -1,6 +1,7 @@
 package com.manleo.niannian;
 
 import android.content.Context;
+import android.database.sqlite.SQLiteDatabase;
 import android.net.Uri;
 
 import org.json.JSONArray;
@@ -39,28 +40,56 @@ final class BackupManager {
         if (peopleJson == null) throw new IllegalArgumentException("备份中没有 people 数组");
         if (peopleJson.length() > 1000) throw new IllegalArgumentException("一次最多导入 1000 人");
         List<Person> people = new ArrayList<>();
-        for (int index = 0; index < peopleJson.length(); index++) people.add(Person.fromJson(peopleJson.getJSONObject(index)));
-        BirthdayDatabase db = new BirthdayDatabase(context);
-        db.savePeople(people);
-        JSONObject settingsJson = root.optJSONObject("settings");
-        if (settingsJson != null) {
-            AppSettings settings = db.getSettings();
-            settings.applyBackup(settingsJson);
-            db.saveSettings(settings);
+        List<BirthdayGift> gifts = new ArrayList<>();
+        for (int index = 0; index < peopleJson.length(); index++) {
+            JSONObject personJson = peopleJson.getJSONObject(index);
+            Person person = Person.fromJson(personJson);
+            people.add(person);
+            if (personJson.has("birthdayGifts")) {
+                JSONArray giftsJson = personJson.getJSONArray("birthdayGifts");
+                for (int giftIndex = 0; giftIndex < giftsJson.length(); giftIndex++) {
+                    gifts.add(BirthdayGift.fromJson(person.id, giftsJson.getJSONObject(giftIndex)));
+                }
+            }
+        }
+        try (BirthdayDatabase db = new BirthdayDatabase(context)) {
+            JSONObject settingsJson = root.optJSONObject("settings");
+            AppSettings settings = null;
+            if (settingsJson != null) {
+                settings = db.getSettings();
+                settings.applyBackup(settingsJson);
+                settings.validate();
+            }
+            db.restoreBackup(people, gifts, settings);
         }
         ReminderScheduler.scheduleAll(context);
         return people.size();
     }
 
     static void exportTo(Context context, Uri uri) throws Exception {
-        BirthdayDatabase db = new BirthdayDatabase(context);
         JSONObject root = new JSONObject();
         root.put("schemaVersion", 1);
         root.put("exportedAt", Instant.now().toString());
         root.put("app", "念念离线版");
-        root.put("settings", db.getSettings().toBackupJson());
         JSONArray people = new JSONArray();
-        for (Person person : db.listPeople()) people.put(person.toJson());
+        try (BirthdayDatabase db = new BirthdayDatabase(context)) {
+            SQLiteDatabase sqlite = db.getWritableDatabase();
+            sqlite.beginTransactionNonExclusive();
+            try {
+                root.put("settings", db.getSettings().toBackupJson());
+                for (Person person : db.listPeople()) {
+                    JSONObject value = person.toJson();
+                    List<BirthdayGift> gifts = db.listGifts(person.id);
+                    if (!gifts.isEmpty()) {
+                        JSONArray giftsJson = new JSONArray();
+                        for (BirthdayGift gift : gifts) giftsJson.put(gift.toJson());
+                        value.put("birthdayGifts", giftsJson);
+                    }
+                    people.put(value);
+                }
+                sqlite.setTransactionSuccessful();
+            } finally { sqlite.endTransaction(); }
+        }
         root.put("people", people);
         byte[] bytes = (root.toString(2) + "\n").getBytes(StandardCharsets.UTF_8);
         try (OutputStream output = context.getContentResolver().openOutputStream(uri, "wt")) {

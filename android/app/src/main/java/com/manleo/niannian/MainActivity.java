@@ -2,9 +2,9 @@ package com.manleo.niannian;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlarmManager;
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.app.NotificationManager;
 import android.appwidget.AppWidgetManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
@@ -48,10 +48,13 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.text.Collator;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -67,6 +70,8 @@ public final class MainActivity extends Activity {
     private static final int EXPORT_REQUEST = 22;
     private static final int NOTIFICATION_REQUEST = 23;
     private static final ZoneId CHINA_ZONE = ZoneId.of("Asia/Shanghai");
+    private static final DateTimeFormatter REMINDER_TIME = DateTimeFormatter
+            .ofPattern("yyyy年M月d日 HH:mm", Locale.CHINA).withZone(CHINA_ZONE);
     private static final String[] RELATIONSHIP_CHOICES = {
             "家人", "伴侣", "好朋友", "朋友", "同事", "同学", "客户", "其他", "自定义关系…"
     };
@@ -99,6 +104,10 @@ public final class MainActivity extends Activity {
     private Button summaryAction;
     private TextView todayLabel;
     private TextView permissionNotice;
+    private boolean exactAlarmsAllowed;
+    private AlertDialog birthdayDetailsDialog;
+    private AlertDialog reminderSettingsDialog;
+    private Runnable refreshOpenReminderStatus;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -114,13 +123,54 @@ public final class MainActivity extends Activity {
         screen.setFitsSystemWindows(true);
         setContentView(screen);
         requestNotificationPermission();
+        exactAlarmsAllowed = ReminderScheduler.canScheduleExact(this);
         ReminderScheduler.scheduleAll(this);
+        openReminderIntent(getIntent());
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        boolean canScheduleExact = ReminderScheduler.canScheduleExact(this);
+        if (canScheduleExact != exactAlarmsAllowed) {
+            exactAlarmsAllowed = canScheduleExact;
+            ReminderScheduler.scheduleAll(this);
+        }
         refresh();
+        if (refreshOpenReminderStatus != null) refreshOpenReminderStatus.run();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        openReminderIntent(intent);
+    }
+
+    private void openReminderIntent(Intent intent) {
+        if (intent == null) return;
+        if (ReminderReceiver.ACTION_OPEN_REMINDER_SETTINGS.equals(intent.getAction())) {
+            setIntent(new Intent(this, MainActivity.class));
+            showSettingsDialog();
+            return;
+        }
+        if (!ReminderReceiver.ACTION_OPEN_BIRTHDAY.equals(intent.getAction())) return;
+        setIntent(new Intent(this, MainActivity.class));
+        String personId = intent.getStringExtra(ReminderScheduler.EXTRA_PERSON_ID);
+        String date = intent.getStringExtra(ReminderScheduler.EXTRA_OCCURRENCE_DATE);
+        if (personId == null || date == null) return;
+        Person person = database.getPerson(personId);
+        if (person == null) {
+            toast("这条生日资料已删除");
+            return;
+        }
+        try {
+            BirthdayCalculator.Occurrence occurrence = ReminderPlan.occurrenceOn(person, LocalDate.parse(date));
+            if (occurrence == null) occurrence = BirthdayCalculator.nextOccurrence(person, LocalDate.now(CHINA_ZONE));
+            showBirthdayDetails(new BirthdayCalculator.Upcoming(person, occurrence));
+        } catch (DateTimeParseException | IllegalArgumentException error) {
+            toast("无法打开这次生日");
+        }
     }
 
     @Override
@@ -436,7 +486,9 @@ public final class MainActivity extends Activity {
     }
 
     private void showBirthdayDetails(BirthdayCalculator.Upcoming next) {
+        if (birthdayDetailsDialog != null) birthdayDetailsDialog.dismiss();
         Person person = next.person;
+        LocalDate date = next.occurrence.date;
         ScrollView scroll = new ScrollView(this);
         LinearLayout details = vertical();
         details.setPadding(dp(20), dp(12), dp(20), dp(12));
@@ -444,6 +496,7 @@ public final class MainActivity extends Activity {
         long days = next.occurrence.daysFrom(LocalDate.now(CHINA_ZONE));
         String status = days == 0 ? "就是今天" : days > 0 ? "还有 " + days + " 天" : "已过 " + -days + " 天";
         details.addView(dialogIntro(status, formatDate(next.occurrence.date)), margins(matchWrap(), 0, 0, 0, 12));
+        addBirthdayActions(details, next, days);
         LinearLayout facts = formGroup(details, "生日资料");
         addBirthdayDetail(facts, "生日", person.birthdayLabel());
         addBirthdayDetail(facts, "关系", relationshipName(person.relationship));
@@ -454,15 +507,207 @@ public final class MainActivity extends Activity {
         for (int day : person.reminderDays) reminders.add(day == 0 ? "当天" : "提前 " + day + " 天");
         addBirthdayDetail(facts, "提醒安排", person.active ? reminders.toString() : "已暂停");
         if (!person.notes.isBlank()) addBirthdayDetail(facts, "备注", person.notes);
-        Button copyWish = secondaryButton("挑选生日祝福");
-        copyWish.setOnClickListener(view -> showBirthdayWishes(next));
-        details.addView(copyWish, margins(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)), 0, 12, 0, 0));
+        details.addView(giftHistoryButton(person, date.getYear()), matchWrap());
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(person.name + "的生日")
                 .setView(scroll)
                 .setPositiveButton("关闭", null)
                 .create();
         dialog.setOnShowListener(ignored -> styleDialog(dialog));
+        dialog.setOnDismissListener(ignored -> {
+            if (birthdayDetailsDialog == dialog) birthdayDetailsDialog = null;
+        });
+        birthdayDetailsDialog = dialog;
+        dialog.show();
+    }
+
+    private void addBirthdayActions(LinearLayout details, BirthdayCalculator.Upcoming next, long days) {
+        Person person = next.person;
+        LocalDate date = next.occurrence.date;
+        Button copyWish = secondaryButton("挑选并复制祝福");
+        copyWish.setOnClickListener(view -> showBirthdayWishes(next));
+        if (!person.active || days < -1) {
+            details.addView(copyWish, margins(matchWrap(), 0, 0, 0, 12));
+            return;
+        }
+
+        LinearLayout actions = formGroup(details, "本次生日");
+        actions.addView(copyWish, matchWrap());
+        Button wished = secondaryButton("");
+        Button snooze = secondaryButton("晚点提醒");
+        Runnable updateActions = () -> {
+            boolean done = database.isBirthdayWished(person.id, date);
+            wished.setText(done ? "撤销已祝福" : "标记已祝福");
+            snooze.setEnabled(!done);
+        };
+        wished.setOnClickListener(view -> {
+            boolean mark = !database.isBirthdayWished(person.id, date);
+            database.setBirthdayWished(person.id, date, mark);
+            ReminderScheduler.scheduleAll(this);
+            if (mark) ReminderReceiver.clearBirthdayNotifications(this, person.id, date);
+            updateActions.run();
+            toast(mark ? "已标记，这次生日的后续提醒已停止" : "已恢复这次生日的提醒");
+        });
+        snooze.setOnClickListener(view -> showSnoozeOptions(person, date));
+        if (days >= 0) actions.addView(snooze, margins(matchWrap(), 0, 8, 0, 0));
+        actions.addView(wished, margins(matchWrap(), 0, 8, 0, 4));
+        updateActions.run();
+    }
+
+    private void showSnoozeOptions(Person person, LocalDate birthday) {
+        if (!database.getSettings().notificationsEnabled) {
+            toast("请先在提醒设置里启用本地系统通知");
+            return;
+        }
+        if (!ReminderReceiver.canPostNotifications(this)) {
+            openSystemNotificationSettings();
+            return;
+        }
+        int[] minutes = {30, 60, 180};
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("晚点提醒")
+                .setItems(new String[]{"30 分钟后", "1 小时后", "3 小时后"}, (ignored, index) -> {
+                    Instant target = Instant.now().plus(Duration.ofMinutes(minutes[index]));
+                    if (database.snooze(person.id, birthday, target.toEpochMilli())) {
+                        ReminderScheduler.scheduleAll(this);
+                        ReminderReceiver.clearBirthdayNotifications(this, person.id, birthday);
+                        toast("已安排 " + REMINDER_TIME.format(target) + " 提醒");
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .create();
+        dialog.setOnShowListener(ignored -> styleDialog(dialog));
+        dialog.show();
+    }
+
+    private Button giftHistoryButton(Person person, int birthdayYear) {
+        Button button = secondaryButton("生日礼物记录");
+        button.setOnClickListener(view -> showGiftHistory(person, birthdayYear));
+        return button;
+    }
+
+    private void showGiftHistory(Person person, int birthdayYear) {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout content = vertical();
+        content.setPadding(dp(20), dp(12), dp(20), dp(8));
+        scroll.addView(content);
+        Runnable refreshGifts = () -> renderGiftHistory(content, person, birthdayYear);
+        refreshGifts.run();
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(person.name + "的生日礼物")
+                .setView(scroll)
+                .setNegativeButton("关闭", null)
+                .setPositiveButton("记录礼物", null)
+                .create();
+        dialog.setOnShowListener(ignored -> {
+            styleDialog(dialog);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view ->
+                    showGiftEditor(person, birthdayYear, null, refreshGifts));
+        });
+        dialog.show();
+    }
+
+    private void renderGiftHistory(LinearLayout content, Person person, int birthdayYear) {
+        content.removeAllViews();
+        List<BirthdayGift> gifts = database.listGifts(person.id);
+        if (gifts.isEmpty()) {
+            content.addView(helperText("还没有礼物记录"), margins(matchWrap(), 0, 0, 0, 12));
+            return;
+        }
+
+        LinearLayout yearGroup = null;
+        int displayedYear = 0;
+        for (BirthdayGift gift : gifts) {
+            if (gift.year != displayedYear) {
+                yearGroup = formGroup(content, gift.year + " 年");
+                displayedYear = gift.year;
+            }
+            LinearLayout item = vertical();
+            item.setPadding(dp(12), dp(10), dp(12), dp(10));
+            item.setBackground(roundRectWithStroke(getColor(R.color.paper), 14, 1, getColor(R.color.line)));
+            item.addView(text(gift.name, 16, true), matchWrap());
+            if (gift.priceFen != null) {
+                TextView price = text("¥" + gift.priceYuan(), 14, true);
+                price.setTextColor(getColor(R.color.brand));
+                item.addView(price, margins(matchWrap(), 0, 5, 0, 0));
+            }
+            if (!gift.purchaseSource.isEmpty()) {
+                item.addView(helperText("购买渠道  " + gift.purchaseSource), margins(matchWrap(), 0, 5, 0, 0));
+            }
+            if (!gift.notes.isEmpty()) item.addView(helperText(gift.notes), margins(matchWrap(), 0, 5, 0, 0));
+            Button editGift = secondaryButton("编辑");
+            editGift.setContentDescription("编辑礼物 " + gift.name);
+            editGift.setOnClickListener(view -> showGiftEditor(person, birthdayYear, gift,
+                    () -> renderGiftHistory(content, person, birthdayYear)));
+            item.addView(editGift, margins(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT), 0, 8, 0, 0));
+            yearGroup.addView(item, margins(matchWrap(), 0, 0, 0, 8));
+        }
+    }
+
+    private void showGiftEditor(Person person, int birthdayYear, BirthdayGift existing, Runnable onChange) {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout form = vertical();
+        form.setPadding(dp(20), dp(12), dp(20), dp(8));
+        scroll.addView(form);
+
+        EditText year = number(String.valueOf(existing == null ? birthdayYear : existing.year), "例如 2025");
+        EditText name = edit(existing == null ? "" : existing.name, "例如 手工相册");
+        EditText price = edit(existing == null ? "" : existing.priceYuan(), "例如 129.90");
+        price.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        EditText source = edit(existing == null ? "" : existing.purchaseSource, "例如 店铺名或链接");
+        EditText notes = edit(existing == null ? "" : existing.notes, "例如 款式、尺寸或对方的反馈");
+        notes.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        notes.setSingleLine(false);
+        notes.setMaxLines(4);
+        form.addView(labeled("生日年份", year));
+        form.addView(labeled("礼物名称", name));
+        form.addView(labeled("价格（元，可选）", price));
+        form.addView(labeled("购买渠道（可选）", source));
+        form.addView(labeled("备注（可选）", notes));
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(existing == null ? "记录生日礼物" : "编辑生日礼物")
+                .setView(scroll)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", null)
+                .create();
+        if (existing != null) {
+            Button delete = secondaryButton("删除这件礼物");
+            delete.setTextColor(getColor(R.color.danger));
+            delete.setOnClickListener(view -> confirmGiftDelete(existing, dialog, onChange));
+            form.addView(delete, margins(matchWrap(), 0, 8, 0, 4));
+        }
+        dialog.setOnShowListener(ignored -> {
+            styleDialog(dialog);
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                    | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+                try {
+                    String id = existing == null ? UUID.randomUUID().toString() : existing.id;
+                    BirthdayGift gift = new BirthdayGift(id, person.id, requiredNumber(year, "生日年份"),
+                            name.getText().toString(), BirthdayGift.parsePriceFen(price.getText().toString()),
+                            source.getText().toString(), notes.getText().toString());
+                    database.saveGift(gift);
+                    dialog.dismiss();
+                    onChange.run();
+                } catch (RuntimeException error) { toast(error.getMessage()); }
+            });
+        });
+        dialog.show();
+    }
+
+    private void confirmGiftDelete(BirthdayGift gift, AlertDialog editor, Runnable onChange) {
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("删除生日礼物")
+                .setMessage("确定删除“" + gift.name + "”这条礼物记录吗？")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("删除", (ignoredDialog, which) -> {
+                    database.deleteGift(gift);
+                    editor.dismiss();
+                    onChange.run();
+                }).create();
+        dialog.setOnShowListener(ignored -> styleDeleteDialog(dialog));
         dialog.show();
     }
 
@@ -637,8 +882,7 @@ public final class MainActivity extends Activity {
     }
 
     private void updatePermissionNotice() {
-        boolean exactMissing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                !((AlarmManager) getSystemService(ALARM_SERVICE)).canScheduleExactAlarms();
+        boolean exactMissing = !ReminderScheduler.canScheduleExact(this);
         if (exactMissing) {
             permissionNotice.setVisibility(View.VISIBLE);
             permissionNotice.setText("为保证准时提醒，请点击这里允许“闹钟和提醒”权限。未授权时系统可能延迟提醒。");
@@ -652,6 +896,9 @@ public final class MainActivity extends Activity {
         LinearLayout form = vertical();
         form.setPadding(dp(20), dp(16), dp(20), dp(22));
         scroll.addView(form);
+        if (existing != null) {
+            form.addView(giftHistoryButton(existing, LocalDate.now(CHINA_ZONE).getYear()), margins(matchWrap(), 0, 0, 0, 12));
+        }
 
         EditText name = edit(draft.name, "例如：林小满");
         int customRelationshipIndex = RELATIONSHIP_CHOICES.length - 1;
@@ -909,6 +1156,10 @@ public final class MainActivity extends Activity {
     }
 
     private void showSettingsDialog() {
+        if (reminderSettingsDialog != null && reminderSettingsDialog.isShowing()) {
+            refreshOpenReminderStatus.run();
+            return;
+        }
         AppSettings settings = database.getSettings();
         SecretStore secrets = new SecretStore(this);
         ScrollView scroll = new ScrollView(this);
@@ -932,6 +1183,7 @@ public final class MainActivity extends Activity {
         EditText senderName = edit(settings.senderName, "发件人名称");
         Button test = primaryButton("发送测试邮件");
 
+        Runnable refreshStatus = addReminderStatus(form);
         LinearLayout local = formGroup(form, "手机通知");
         local.addView(notifications);
         local.addView(labeled("提醒时间（北京时间）", hour));
@@ -1007,7 +1259,62 @@ public final class MainActivity extends Activity {
                 } catch (Exception error) { toast(error.getMessage()); }
             });
         });
+        dialog.setOnDismissListener(ignored -> {
+            if (reminderSettingsDialog == dialog) {
+                reminderSettingsDialog = null;
+                refreshOpenReminderStatus = null;
+            }
+        });
+        reminderSettingsDialog = dialog;
+        refreshOpenReminderStatus = refreshStatus;
+        refreshStatus.run();
         dialog.show();
+    }
+
+    private Runnable addReminderStatus(LinearLayout form) {
+        LinearLayout status = formGroup(form, "提醒状态");
+        TextView next = text("", 16, true);
+        TextView phone = helperText("");
+        TextView exact = helperText("");
+        status.addView(next, margins(matchWrap(), 0, 0, 0, 9));
+        status.addView(phone, margins(matchWrap(), 0, 0, 0, 5));
+        status.addView(exact, margins(matchWrap(), 0, 0, 0, 9));
+
+        Button notificationSettings = secondaryButton("打开系统通知设置");
+        notificationSettings.setOnClickListener(view -> openSystemNotificationSettings());
+        status.addView(notificationSettings, margins(matchWrap(), 0, 0, 0, 8));
+        Button exactSettings = secondaryButton("开启准时提醒权限");
+        exactSettings.setOnClickListener(view -> openExactAlarmSettings());
+        status.addView(exactSettings, margins(matchWrap(), 0, 0, 0, 8));
+        Button test = secondaryButton("1 分钟后测试通知");
+        test.setOnClickListener(view -> {
+            if (!ReminderReceiver.canPostNotifications(this)) {
+                openSystemNotificationSettings();
+                return;
+            }
+            ReminderScheduler.scheduleTest(this);
+            toast("测试已安排，可以锁屏等待");
+        });
+        status.addView(test, margins(matchWrap(), 0, 0, 0, 5));
+
+        return () -> {
+            AppSettings saved = database.getSettings();
+            boolean canPost = ReminderReceiver.canPostNotifications(this);
+            boolean canSchedule = ReminderScheduler.canScheduleExact(this);
+            Instant now = Instant.now();
+            ReminderPlan upcoming = ReminderScheduler.nextReminder(database, saved, now);
+            if (upcoming == null) {
+                next.setText(saved.notificationsEnabled || saved.emailEnabled ? "暂无待办的生日提醒" : "生日提醒已关闭");
+            } else {
+                String time = upcoming.triggerAt.isAfter(now) ? REMINDER_TIME.format(upcoming.triggerAt) : "即将提醒";
+                next.setText("下一次  " + time + "  " + upcoming.person.name);
+            }
+            phone.setText(canPost ? (saved.notificationsEnabled ? "手机通知已开启" : "念念的手机通知已关闭")
+                    : "手机通知受系统设置限制");
+            exact.setText(canSchedule ? "准时提醒权限已开启" : "准时提醒权限未开启，通知可能延后");
+            notificationSettings.setVisibility(canPost ? View.GONE : View.VISIBLE);
+            exactSettings.setVisibility(canSchedule ? View.GONE : View.VISIBLE);
+        };
     }
 
     private AppSettings collectSettings(AppSettings base, EditText hour, CheckBox notifications, CheckBox emailEnabled,
@@ -1029,21 +1336,24 @@ public final class MainActivity extends Activity {
     }
 
     private void confirmDelete(Person person) {
+        boolean hasGifts = !database.listGifts(person.id).isEmpty();
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("删除生日资料")
-                .setMessage("确定删除“" + person.name + "”吗？")
+                .setMessage("确定删除“" + person.name + "”吗？" + (hasGifts ? " 生日礼物记录也会一并删除。" : ""))
                 .setNegativeButton("取消", null)
                 .setPositiveButton("删除", (ignoredDialog, which) -> {
                     database.deletePerson(person.id);
                     ReminderScheduler.scheduleAll(this);
                     refresh();
                 }).create();
-        dialog.setOnShowListener(ignored -> {
-            styleDialog(dialog);
-            Button delete = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-            delete.setTextColor(getColor(R.color.danger));
-            delete.setBackground(NiannianUi.pressable(this, getColor(R.color.warning_background), 23, 0, false));
-        });
+        dialog.setOnShowListener(ignored -> styleDeleteDialog(dialog));
         dialog.show();
+    }
+
+    private void styleDeleteDialog(AlertDialog dialog) {
+        styleDialog(dialog);
+        Button delete = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        delete.setTextColor(getColor(R.color.danger));
+        delete.setBackground(NiannianUi.pressable(this, getColor(R.color.warning_background), 23, 0, false));
     }
 
     private void chooseImport() {
@@ -1088,6 +1398,22 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
         try { startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + getPackageName()))); }
         catch (ActivityNotFoundException error) { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); }
+    }
+
+    private void openSystemNotificationSettings() {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        Intent intent;
+        if (manager.areNotificationsEnabled()) {
+            intent = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, ReminderReceiver.CHANNEL_ID);
+        } else {
+            intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+        }
+        intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+        try { startActivity(intent); }
+        catch (ActivityNotFoundException error) {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+        }
     }
 
     private LinearLayout labeled(String label, View input) {

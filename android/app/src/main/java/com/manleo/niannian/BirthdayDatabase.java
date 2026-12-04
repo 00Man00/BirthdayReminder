@@ -9,15 +9,23 @@ import android.database.sqlite.SQLiteOpenHelper;
 import org.json.JSONArray;
 import org.json.JSONException;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
 final class BirthdayDatabase extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "niannian-offline.db";
-    private static final int DATABASE_VERSION = 1;
+    private static final int DATABASE_VERSION = 3;
+
+    record Snooze(String personId, LocalDate birthday, long triggerAt) { }
 
     BirthdayDatabase(Context context) {
         super(context.getApplicationContext(), DATABASE_NAME, null, DATABASE_VERSION);
+    }
+
+    @Override
+    public void onConfigure(SQLiteDatabase db) {
+        db.setForeignKeyConstraintsEnabled(true);
     }
 
     @Override
@@ -37,12 +45,37 @@ final class BirthdayDatabase extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE reminder_log (" +
                 "person_id TEXT NOT NULL, occurrence_date TEXT NOT NULL, lead_days INTEGER NOT NULL, " +
                 "email_status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, updated_at INTEGER NOT NULL, " +
+                "dispatched_at INTEGER, " +
                 "PRIMARY KEY(person_id, occurrence_date, lead_days))");
+        createBirthdayGifts(db);
+        createBirthdayReminderState(db);
         saveSettings(db, new AppSettings());
     }
 
     @Override
-    public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) { }
+    public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion < 2) createBirthdayGifts(db);
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE reminder_log ADD COLUMN dispatched_at INTEGER");
+            db.execSQL("UPDATE reminder_log SET dispatched_at = updated_at");
+            createBirthdayReminderState(db);
+        }
+    }
+
+    private static void createBirthdayReminderState(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE birthday_reminder_state (" +
+                "person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE, birthday TEXT NOT NULL, " +
+                "wished INTEGER NOT NULL, snooze_at INTEGER, PRIMARY KEY(person_id, birthday))");
+    }
+
+    private static void createBirthdayGifts(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE birthday_gifts (" +
+                "person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE, id TEXT NOT NULL, " +
+                "birthday_year INTEGER NOT NULL CHECK(birthday_year BETWEEN 1900 AND 9999), name TEXT NOT NULL, " +
+                "price_fen INTEGER CHECK(price_fen >= 0), purchase_source TEXT NOT NULL, notes TEXT NOT NULL, " +
+                "PRIMARY KEY(person_id, id))");
+        db.execSQL("CREATE INDEX idx_birthday_gifts_person_year ON birthday_gifts(person_id, birthday_year DESC)");
+    }
 
     List<Person> listPeople() {
         List<Person> result = new ArrayList<>();
@@ -61,20 +94,32 @@ final class BirthdayDatabase extends SQLiteOpenHelper {
     void savePerson(Person person) {
         person.validate();
         person.updatedAt = System.currentTimeMillis();
-        getWritableDatabase().insertWithOnConflict("people", null, personValues(person), SQLiteDatabase.CONFLICT_REPLACE);
-    }
-
-    void savePeople(List<Person> people) {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
-            for (Person person : people) {
-                person.validate();
-                db.insertWithOnConflict("people", null, personValues(person), SQLiteDatabase.CONFLICT_REPLACE);
-            }
+            upsertPerson(db, person);
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+    }
+
+    void restoreBackup(List<Person> people, List<BirthdayGift> gifts, AppSettings settings) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (Person person : people) upsertPerson(db, person);
+            for (BirthdayGift gift : gifts) saveGift(db, gift);
+            if (settings != null) saveSettings(db, settings);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
+        }
+    }
+
+    private static void upsertPerson(SQLiteDatabase db, Person person) {
+        ContentValues values = personValues(person);
+        // REPLACE deletes the old row, which would also delete its birthday gifts.
+        if (db.update("people", values, "id = ?", new String[]{person.id}) == 0) {
+            db.insertOrThrow("people", null, values);
         }
     }
 
@@ -86,6 +131,40 @@ final class BirthdayDatabase extends SQLiteOpenHelper {
             db.delete("people", "id = ?", new String[]{id});
             db.setTransactionSuccessful();
         } finally { db.endTransaction(); }
+    }
+
+    List<BirthdayGift> listGifts(String personId) {
+        List<BirthdayGift> result = new ArrayList<>();
+        try (Cursor cursor = getReadableDatabase().query("birthday_gifts", null, "person_id = ?",
+                new String[]{personId}, null, null, "birthday_year DESC, name COLLATE NOCASE, id")) {
+            int priceColumn = cursor.getColumnIndexOrThrow("price_fen");
+            while (cursor.moveToNext()) {
+                Long priceFen = cursor.isNull(priceColumn) ? null : cursor.getLong(priceColumn);
+                result.add(new BirthdayGift(string(cursor, "id"), personId, integer(cursor, "birthday_year"),
+                        string(cursor, "name"), priceFen, string(cursor, "purchase_source"), string(cursor, "notes")));
+            }
+        }
+        return result;
+    }
+
+    void saveGift(BirthdayGift gift) {
+        saveGift(getWritableDatabase(), gift);
+    }
+
+    private static void saveGift(SQLiteDatabase db, BirthdayGift gift) {
+        ContentValues values = new ContentValues();
+        values.put("id", gift.id);
+        values.put("person_id", gift.personId);
+        values.put("birthday_year", gift.year);
+        values.put("name", gift.name);
+        values.put("price_fen", gift.priceFen);
+        values.put("purchase_source", gift.purchaseSource);
+        values.put("notes", gift.notes);
+        db.replaceOrThrow("birthday_gifts", null, values);
+    }
+
+    void deleteGift(BirthdayGift gift) {
+        getWritableDatabase().delete("birthday_gifts", "person_id = ? AND id = ?", new String[]{gift.personId, gift.id});
     }
 
     AppSettings getSettings() {
@@ -115,6 +194,82 @@ final class BirthdayDatabase extends SQLiteOpenHelper {
         saveSettings(getWritableDatabase(), settings);
     }
 
+    boolean isBirthdayWished(String personId, LocalDate birthday) {
+        try (Cursor cursor = getReadableDatabase().query("birthday_reminder_state", new String[]{"wished"},
+                "person_id = ? AND birthday = ?", new String[]{personId, birthday.toString()},
+                null, null, null, "1")) {
+            return cursor.moveToFirst() && cursor.getInt(0) != 0;
+        }
+    }
+
+    void setBirthdayWished(String personId, LocalDate birthday, boolean wished) {
+        if (!wished) {
+            getWritableDatabase().delete("birthday_reminder_state", "person_id = ? AND birthday = ?",
+                    new String[]{personId, birthday.toString()});
+            return;
+        }
+        ContentValues values = new ContentValues();
+        values.put("person_id", personId);
+        values.put("birthday", birthday.toString());
+        values.put("wished", 1);
+        getWritableDatabase().replaceOrThrow("birthday_reminder_state", null, values);
+    }
+
+    boolean snooze(String personId, LocalDate birthday, long triggerAt) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            ContentValues identity = new ContentValues();
+            identity.put("person_id", personId);
+            identity.put("birthday", birthday.toString());
+            identity.put("wished", 0);
+            db.insertWithOnConflict("birthday_reminder_state", null, identity, SQLiteDatabase.CONFLICT_IGNORE);
+            ContentValues values = new ContentValues();
+            values.put("snooze_at", triggerAt);
+            boolean saved = db.update("birthday_reminder_state", values, "person_id = ? AND birthday = ? AND wished = 0",
+                    new String[]{personId, birthday.toString()}) == 1;
+            db.setTransactionSuccessful();
+            return saved;
+        } finally { db.endTransaction(); }
+    }
+
+    List<Snooze> listSnoozes() {
+        List<Snooze> snoozes = new ArrayList<>();
+        try (Cursor cursor = getReadableDatabase().query("birthday_reminder_state",
+                new String[]{"person_id", "birthday", "snooze_at"}, "wished = 0 AND snooze_at IS NOT NULL",
+                null, null, null, null)) {
+            while (cursor.moveToNext()) {
+                snoozes.add(new Snooze(cursor.getString(0), LocalDate.parse(cursor.getString(1)), cursor.getLong(2)));
+            }
+        }
+        return snoozes;
+    }
+
+    boolean clearSnooze(Snooze snooze) {
+        return getWritableDatabase().delete("birthday_reminder_state",
+                "person_id = ? AND birthday = ? AND wished = 0 AND snooze_at = ?",
+                new String[]{snooze.personId(), snooze.birthday().toString(), String.valueOf(snooze.triggerAt())}) == 1;
+    }
+
+    boolean wasReminderDispatched(String personId, LocalDate date, int leadDays) {
+        try (Cursor cursor = getReadableDatabase().query("reminder_log", new String[]{"dispatched_at"},
+                "person_id = ? AND occurrence_date = ? AND lead_days = ?",
+                new String[]{personId, date.toString(), String.valueOf(leadDays)}, null, null, null, "1")) {
+            return cursor.moveToFirst() && !cursor.isNull(0);
+        }
+    }
+
+    boolean claimReminder(ReminderPlan plan, long now) {
+        ContentValues values = new ContentValues();
+        values.put("person_id", plan.person.id);
+        values.put("occurrence_date", plan.birthday.toString());
+        values.put("lead_days", plan.leadDays);
+        values.put("email_status", "pending");
+        values.put("updated_at", now);
+        values.put("dispatched_at", now);
+        return getWritableDatabase().insertWithOnConflict("reminder_log", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1;
+    }
+
     boolean wasEmailSent(String personId, String occurrenceDate, int leadDays) {
         try (Cursor cursor = getReadableDatabase().query("reminder_log", new String[]{"email_status"},
                 "person_id = ? AND occurrence_date = ? AND lead_days = ?",
@@ -141,7 +296,11 @@ final class BirthdayDatabase extends SQLiteOpenHelper {
                 if (cursor.moveToFirst()) attempts = cursor.getInt(0);
             }
             values.put("attempts", attempts + 1);
-            db.insertWithOnConflict("reminder_log", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+            if (db.update("reminder_log", values, "person_id = ? AND occurrence_date = ? AND lead_days = ?",
+                    new String[]{personId, occurrenceDate, String.valueOf(leadDays)}) == 0) {
+                values.put("dispatched_at", System.currentTimeMillis());
+                db.insertOrThrow("reminder_log", null, values);
+            }
             db.setTransactionSuccessful();
         } finally { db.endTransaction(); }
     }
