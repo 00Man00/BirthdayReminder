@@ -16,7 +16,7 @@ public class BirthdayGiftTest {
     @Test
     public void keepsCentsExactWhenEditing() {
         Long price = BirthdayGift.parsePriceFen(" 129.90 ");
-        BirthdayGift gift = new BirthdayGift("gift", "person", 2025, " 相册 ", price, "", "");
+        BirthdayGift gift = new BirthdayGift("gift", "person", 2025, " 相册 ", price, "", "", "", 0);
         assertEquals(Long.valueOf(12990), gift.priceFen);
         assertEquals("129.90", gift.priceYuan());
         assertEquals("相册", gift.name);

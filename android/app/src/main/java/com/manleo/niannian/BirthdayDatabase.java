@@ -15,7 +15,7 @@ import java.util.List;
 
 final class BirthdayDatabase extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "niannian-offline.db";
-    private static final int DATABASE_VERSION = 3;
+    private static final int DATABASE_VERSION = 4;
 
     record Snooze(String personId, LocalDate birthday, long triggerAt) { }
 
@@ -60,6 +60,10 @@ final class BirthdayDatabase extends SQLiteOpenHelper {
             db.execSQL("UPDATE reminder_log SET dispatched_at = updated_at");
             createBirthdayReminderState(db);
         }
+        if (oldVersion >= 2 && oldVersion < 4) {
+            db.execSQL("ALTER TABLE birthday_gifts ADD COLUMN product_link TEXT NOT NULL DEFAULT ''");
+            db.execSQL("ALTER TABLE birthday_gifts ADD COLUMN recorded_at INTEGER NOT NULL DEFAULT 0");
+        }
     }
 
     private static void createBirthdayReminderState(SQLiteDatabase db) {
@@ -72,7 +76,8 @@ final class BirthdayDatabase extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE birthday_gifts (" +
                 "person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE, id TEXT NOT NULL, " +
                 "birthday_year INTEGER NOT NULL CHECK(birthday_year BETWEEN 1900 AND 9999), name TEXT NOT NULL, " +
-                "price_fen INTEGER CHECK(price_fen >= 0), purchase_source TEXT NOT NULL, notes TEXT NOT NULL, " +
+                "price_fen INTEGER CHECK(price_fen >= 0), purchase_source TEXT NOT NULL, " +
+                "product_link TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL, recorded_at INTEGER NOT NULL DEFAULT 0, " +
                 "PRIMARY KEY(person_id, id))");
         db.execSQL("CREATE INDEX idx_birthday_gifts_person_year ON birthday_gifts(person_id, birthday_year DESC)");
     }
@@ -137,14 +142,24 @@ final class BirthdayDatabase extends SQLiteOpenHelper {
         List<BirthdayGift> result = new ArrayList<>();
         try (Cursor cursor = getReadableDatabase().query("birthday_gifts", null, "person_id = ?",
                 new String[]{personId}, null, null, "birthday_year DESC, name COLLATE NOCASE, id")) {
-            int priceColumn = cursor.getColumnIndexOrThrow("price_fen");
-            while (cursor.moveToNext()) {
-                Long priceFen = cursor.isNull(priceColumn) ? null : cursor.getLong(priceColumn);
-                result.add(new BirthdayGift(string(cursor, "id"), personId, integer(cursor, "birthday_year"),
-                        string(cursor, "name"), priceFen, string(cursor, "purchase_source"), string(cursor, "notes")));
-            }
+            while (cursor.moveToNext()) result.add(readGift(cursor));
         }
         return result;
+    }
+
+    BirthdayGift latestGift(String personId) {
+        try (Cursor cursor = getReadableDatabase().query("birthday_gifts", null, "person_id = ?",
+                new String[]{personId}, null, null, "birthday_year DESC, recorded_at DESC, name COLLATE NOCASE, id", "1")) {
+            return cursor.moveToFirst() ? readGift(cursor) : null;
+        }
+    }
+
+    private static BirthdayGift readGift(Cursor cursor) {
+        int priceColumn = cursor.getColumnIndexOrThrow("price_fen");
+        Long priceFen = cursor.isNull(priceColumn) ? null : cursor.getLong(priceColumn);
+        return new BirthdayGift(string(cursor, "id"), string(cursor, "person_id"), integer(cursor, "birthday_year"),
+                string(cursor, "name"), priceFen, string(cursor, "purchase_source"),
+                string(cursor, "product_link"), string(cursor, "notes"), longValue(cursor, "recorded_at"));
     }
 
     void saveGift(BirthdayGift gift) {
@@ -159,7 +174,9 @@ final class BirthdayDatabase extends SQLiteOpenHelper {
         values.put("name", gift.name);
         values.put("price_fen", gift.priceFen);
         values.put("purchase_source", gift.purchaseSource);
+        values.put("product_link", gift.productLink);
         values.put("notes", gift.notes);
+        values.put("recorded_at", gift.recordedAt);
         db.replaceOrThrow("birthday_gifts", null, values);
     }
 

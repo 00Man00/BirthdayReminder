@@ -26,6 +26,7 @@ import android.text.InputType;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.RelativeSizeSpan;
+import android.text.util.Linkify;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -64,6 +65,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.StringJoiner;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 public final class MainActivity extends Activity {
     private static final int IMPORT_REQUEST = 21;
@@ -202,7 +205,10 @@ public final class MainActivity extends Activity {
         list.setAdapter(adapter);
         list.setOnItemClickListener((parent, view, position, id) -> {
             int itemPosition = position - list.getHeaderViewsCount();
-            if (itemPosition >= 0 && itemPosition < visiblePeople.size()) showPersonDialog(visiblePeople.get(itemPosition));
+            if (itemPosition >= 0 && itemPosition < visiblePeople.size()) {
+                Person person = visiblePeople.get(itemPosition);
+                showBirthdayDetails(person, upcomingById.get(person.id));
+            }
         });
         list.setOnItemLongClickListener((parent, view, position, id) -> {
             int itemPosition = position - list.getHeaderViewsCount();
@@ -486,34 +492,52 @@ public final class MainActivity extends Activity {
     }
 
     private void showBirthdayDetails(BirthdayCalculator.Upcoming next) {
+        showBirthdayDetails(next.person, next.occurrence);
+    }
+
+    private void showBirthdayDetails(Person person, BirthdayCalculator.Occurrence occurrence) {
         if (birthdayDetailsDialog != null) birthdayDetailsDialog.dismiss();
-        Person person = next.person;
-        LocalDate date = next.occurrence.date;
+        LocalDate today = LocalDate.now(CHINA_ZONE);
+        LocalDate date = occurrence == null ? null : occurrence.date;
+        BirthdayCalculator.Upcoming birthday = occurrence == null ? null : new BirthdayCalculator.Upcoming(person, occurrence);
         ScrollView scroll = new ScrollView(this);
         LinearLayout details = vertical();
         details.setPadding(dp(20), dp(12), dp(20), dp(12));
         scroll.addView(details);
-        long days = next.occurrence.daysFrom(LocalDate.now(CHINA_ZONE));
-        String status = days == 0 ? "就是今天" : days > 0 ? "还有 " + days + " 天" : "已过 " + -days + " 天";
-        details.addView(dialogIntro(status, formatDate(next.occurrence.date)), margins(matchWrap(), 0, 0, 0, 12));
-        addBirthdayActions(details, next, days);
+        if (birthday != null) {
+            long days = birthday.occurrence.daysFrom(today);
+            String status = days == 0 ? "就是今天" : days > 0 ? "还有 " + days + " 天" : "已过 " + -days + " 天";
+            details.addView(dialogIntro(status, formatDate(date)), margins(matchWrap(), 0, 0, 0, 12));
+            addGiftSection(details, person, date.getYear());
+            addBirthdayActions(details, birthday, days);
+        } else {
+            addGiftSection(details, person, today.getYear());
+        }
         LinearLayout facts = formGroup(details, "生日资料");
         addBirthdayDetail(facts, "生日", person.birthdayLabel());
         addBirthdayDetail(facts, "关系", relationshipName(person.relationship));
         if (person.birthYear != null) addBirthdayDetail(facts, "出生年份", person.birthYear + " 年");
-        Integer birthdayAge = next.ageAtBirthday();
+        Integer birthdayAge = birthday == null ? null : birthday.ageAtBirthday();
         if (birthdayAge != null) addBirthdayDetail(facts, "这次生日年龄", birthdayAge + " 岁");
         StringJoiner reminders = new StringJoiner("、");
         for (int day : person.reminderDays) reminders.add(day == 0 ? "当天" : "提前 " + day + " 天");
         addBirthdayDetail(facts, "提醒安排", person.active ? reminders.toString() : "已暂停");
         if (!person.notes.isBlank()) addBirthdayDetail(facts, "备注", person.notes);
-        details.addView(giftHistoryButton(person, date.getYear()), matchWrap());
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(person.name + "的生日")
                 .setView(scroll)
+                .setNegativeButton("编辑资料", null)
                 .setPositiveButton("关闭", null)
                 .create();
-        dialog.setOnShowListener(ignored -> styleDialog(dialog));
+        dialog.setOnShowListener(ignored -> {
+            styleDialog(dialog);
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(view ->
+                    showPersonDialog(person, saved -> {
+                        BirthdayCalculator.Occurrence sameBirthday =
+                                date == null ? null : ReminderPlan.occurrenceOn(saved, date);
+                        showBirthdayDetails(saved, sameBirthday == null ? upcomingById.get(saved.id) : sameBirthday);
+                    }));
+        });
         dialog.setOnDismissListener(ignored -> {
             if (birthdayDetailsDialog == dialog) birthdayDetailsDialog = null;
         });
@@ -580,18 +604,39 @@ public final class MainActivity extends Activity {
         dialog.show();
     }
 
-    private Button giftHistoryButton(Person person, int birthdayYear) {
-        Button button = secondaryButton("生日礼物记录");
-        button.setOnClickListener(view -> showGiftHistory(person, birthdayYear));
-        return button;
+    private void addGiftSection(LinearLayout details, Person person, int birthdayYear) {
+        LinearLayout section = formGroup(details, "生日礼物");
+        TextView preview = helperText("");
+        preview.setMaxLines(2);
+        preview.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        section.addView(preview, margins(matchWrap(), 0, 0, 0, 10));
+        Runnable refreshPreview = () -> {
+            BirthdayGift gift = database.latestGift(person.id);
+            if (gift == null) {
+                preview.setText("还没有礼物记录");
+                return;
+            }
+            String price = gift.priceFen == null ? "" : " · ¥" + gift.priceYuan();
+            preview.setText("最近记录 · " + gift.year + " 年 · " + gift.name + price);
+        };
+        refreshPreview.run();
+
+        LinearLayout actions = horizontal();
+        Button record = primaryButton("记一笔");
+        record.setOnClickListener(view -> showGiftEditor(person, birthdayYear, null, refreshPreview));
+        actions.addView(record, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Button history = secondaryButton("查看记录");
+        history.setOnClickListener(view -> showGiftHistory(person, birthdayYear, refreshPreview));
+        actions.addView(history, margins(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 8, 0, 0, 0));
+        section.addView(actions, matchWrap());
     }
 
-    private void showGiftHistory(Person person, int birthdayYear) {
+    private void showGiftHistory(Person person, int birthdayYear, Runnable refreshPreview) {
         ScrollView scroll = new ScrollView(this);
         LinearLayout content = vertical();
         content.setPadding(dp(20), dp(12), dp(20), dp(8));
         scroll.addView(content);
-        Runnable refreshGifts = () -> renderGiftHistory(content, person, birthdayYear);
+        Runnable refreshGifts = () -> renderGiftHistory(content, person, birthdayYear, refreshPreview);
         refreshGifts.run();
 
         AlertDialog dialog = new AlertDialog.Builder(this)
@@ -608,7 +653,8 @@ public final class MainActivity extends Activity {
         dialog.show();
     }
 
-    private void renderGiftHistory(LinearLayout content, Person person, int birthdayYear) {
+    private void renderGiftHistory(LinearLayout content, Person person, int birthdayYear, Runnable refreshPreview) {
+        refreshPreview.run();
         content.removeAllViews();
         List<BirthdayGift> gifts = database.listGifts(person.id);
         if (gifts.isEmpty()) {
@@ -635,11 +681,17 @@ public final class MainActivity extends Activity {
             if (!gift.purchaseSource.isEmpty()) {
                 item.addView(helperText("购买渠道  " + gift.purchaseSource), margins(matchWrap(), 0, 5, 0, 0));
             }
+            if (!gift.productLink.isEmpty()) {
+                TextView link = helperText("");
+                link.setAutoLinkMask(Linkify.WEB_URLS);
+                link.setText("商品链接  " + gift.productLink);
+                item.addView(link, margins(matchWrap(), 0, 5, 0, 0));
+            }
             if (!gift.notes.isEmpty()) item.addView(helperText(gift.notes), margins(matchWrap(), 0, 5, 0, 0));
             Button editGift = secondaryButton("编辑");
             editGift.setContentDescription("编辑礼物 " + gift.name);
             editGift.setOnClickListener(view -> showGiftEditor(person, birthdayYear, gift,
-                    () -> renderGiftHistory(content, person, birthdayYear)));
+                    () -> renderGiftHistory(content, person, birthdayYear, refreshPreview)));
             item.addView(editGift, margins(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT), 0, 8, 0, 0));
             yearGroup.addView(item, margins(matchWrap(), 0, 0, 0, 8));
@@ -652,20 +704,41 @@ public final class MainActivity extends Activity {
         form.setPadding(dp(20), dp(12), dp(20), dp(8));
         scroll.addView(form);
 
-        EditText year = number(String.valueOf(existing == null ? birthdayYear : existing.year), "例如 2025");
+        int[] year = {existing == null ? birthdayYear : existing.year};
+        Button yearButton = secondaryButton(giftYearLabel(year[0]));
+        yearButton.setOnClickListener(view -> showGiftYearPicker(year[0], picked -> {
+            year[0] = picked;
+            yearButton.setText(giftYearLabel(picked));
+        }));
         EditText name = edit(existing == null ? "" : existing.name, "例如 手工相册");
         EditText price = edit(existing == null ? "" : existing.priceYuan(), "例如 129.90");
         price.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        EditText source = edit(existing == null ? "" : existing.purchaseSource, "例如 店铺名或链接");
+        EditText source = edit(existing == null ? "" : existing.purchaseSource, "例如 店铺名或平台");
+        EditText link = edit(existing == null ? "" : existing.productLink, "粘贴商品链接");
+        link.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         EditText notes = edit(existing == null ? "" : existing.notes, "例如 款式、尺寸或对方的反馈");
         notes.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         notes.setSingleLine(false);
         notes.setMaxLines(4);
-        form.addView(labeled("生日年份", year));
+        form.addView(yearButton, margins(matchWrap(), 0, 0, 0, 6));
         form.addView(labeled("礼物名称", name));
-        form.addView(labeled("价格（元，可选）", price));
-        form.addView(labeled("购买渠道（可选）", source));
-        form.addView(labeled("备注（可选）", notes));
+        form.addView(labeled("实付金额（元，可选）", price));
+        Button more = secondaryButton("更多");
+        LinearLayout extraFields = vertical();
+        extraFields.addView(labeled("店铺或平台（可选）", source));
+        extraFields.addView(labeled("商品链接（可选）", link));
+        extraFields.addView(labeled("备注（可选）", notes));
+        boolean showExtraFields = existing != null && (!existing.purchaseSource.isEmpty()
+                || !existing.productLink.isEmpty() || !existing.notes.isEmpty());
+        extraFields.setVisibility(showExtraFields ? View.VISIBLE : View.GONE);
+        more.setText(showExtraFields ? "收起更多" : "更多");
+        more.setOnClickListener(view -> {
+            boolean expand = extraFields.getVisibility() == View.GONE;
+            extraFields.setVisibility(expand ? View.VISIBLE : View.GONE);
+            more.setText(expand ? "收起更多" : "更多");
+        });
+        form.addView(more, margins(matchWrap(), 0, 4, 0, 0));
+        form.addView(extraFields, matchWrap());
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(existing == null ? "记录生日礼物" : "编辑生日礼物")
@@ -686,13 +759,47 @@ public final class MainActivity extends Activity {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
                 try {
                     String id = existing == null ? UUID.randomUUID().toString() : existing.id;
-                    BirthdayGift gift = new BirthdayGift(id, person.id, requiredNumber(year, "生日年份"),
+                    long recordedAt = existing == null ? System.currentTimeMillis() : existing.recordedAt;
+                    BirthdayGift gift = new BirthdayGift(id, person.id, year[0],
                             name.getText().toString(), BirthdayGift.parsePriceFen(price.getText().toString()),
-                            source.getText().toString(), notes.getText().toString());
+                            source.getText().toString(), link.getText().toString(), notes.getText().toString(), recordedAt);
                     database.saveGift(gift);
                     dialog.dismiss();
                     onChange.run();
                 } catch (RuntimeException error) { toast(error.getMessage()); }
+            });
+        });
+        dialog.show();
+    }
+
+    private static String giftYearLabel(int year) {
+        return "归属 " + year + " 年生日";
+    }
+
+    private void showGiftYearPicker(int selected, IntConsumer onPicked) {
+        LinearLayout content = vertical();
+        content.setPadding(dp(20), dp(12), dp(20), dp(8));
+        EditText input = number(String.valueOf(selected), "");
+        input.setSelectAllOnFocus(true);
+        content.addView(labeled("生日年份", input));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("选择礼物归属年份")
+                .setView(content)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确定", null)
+                .create();
+        dialog.setOnShowListener(ignored -> {
+            styleDialog(dialog);
+            input.requestFocus();
+            input.selectAll();
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+                try {
+                    int year = requiredNumber(input, "生日年份");
+                    BirthdayGift.validateYear(year);
+                    onPicked.accept(year);
+                    dialog.dismiss();
+                } catch (IllegalArgumentException error) { input.setError(error.getMessage()); }
             });
         });
         dialog.show();
@@ -890,15 +997,16 @@ public final class MainActivity extends Activity {
     }
 
     private void showPersonDialog(Person existing) {
+        showPersonDialog(existing, null);
+    }
+
+    private void showPersonDialog(Person existing, Consumer<Person> onSaved) {
         Person draft = existing == null ? new Person() : existing.copy();
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(getColor(R.color.paper));
         LinearLayout form = vertical();
         form.setPadding(dp(20), dp(16), dp(20), dp(22));
         scroll.addView(form);
-        if (existing != null) {
-            form.addView(giftHistoryButton(existing, LocalDate.now(CHINA_ZONE).getYear()), margins(matchWrap(), 0, 0, 0, 12));
-        }
 
         EditText name = edit(draft.name, "例如：林小满");
         int customRelationshipIndex = RELATIONSHIP_CHOICES.length - 1;
@@ -1077,6 +1185,7 @@ public final class MainActivity extends Activity {
                     ReminderScheduler.scheduleAll(this);
                     refresh();
                     dialog.dismiss();
+                    if (onSaved != null) onSaved.accept(draft);
                 } catch (Exception error) { toast(error.getMessage()); }
             });
         });

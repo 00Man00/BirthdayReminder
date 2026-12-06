@@ -6,30 +6,44 @@ import org.json.JSONObject;
 import java.math.BigDecimal;
 
 final class BirthdayGift {
+    static final int MIN_YEAR = 1900;
+    static final int MAX_YEAR = 9999;
+
     final String id;
     final String personId;
     final int year;
     final String name;
     final Long priceFen;
     final String purchaseSource;
+    final String productLink;
     final String notes;
+    final long recordedAt;
 
     BirthdayGift(String id, String personId, int year, String name, Long priceFen,
-                 String purchaseSource, String notes) {
+                 String purchaseSource, String productLink, String notes, long recordedAt) {
         this.id = id;
         this.personId = personId;
         this.year = year;
         this.name = name.trim();
         this.priceFen = priceFen;
         this.purchaseSource = purchaseSource.trim();
+        this.productLink = productLink.trim();
         this.notes = notes.trim();
+        this.recordedAt = Math.max(0, recordedAt);
 
         if (id.isBlank() || personId.isBlank()) throw new IllegalArgumentException("礼物记录缺少标识");
-        if (year < 1900 || year > 9999) throw new IllegalArgumentException("生日年份需为 1900 到 9999");
+        validateYear(year);
         if (this.name.isEmpty() || this.name.length() > 120) throw new IllegalArgumentException("礼物名称需为 1 到 120 个字符");
         if (priceFen != null && priceFen < 0) throw new IllegalArgumentException("价格不能为负数");
         if (this.purchaseSource.length() > 200) throw new IllegalArgumentException("购买渠道不能超过 200 个字符");
+        if (this.productLink.length() > 2000) throw new IllegalArgumentException("商品链接不能超过 2000 个字符");
         if (this.notes.length() > 1000) throw new IllegalArgumentException("备注不能超过 1000 个字符");
+    }
+
+    static void validateYear(int year) {
+        if (year < MIN_YEAR || year > MAX_YEAR) {
+            throw new IllegalArgumentException("生日年份需为 " + MIN_YEAR + " 到 " + MAX_YEAR);
+        }
     }
 
     static Long parsePriceFen(String input) {
@@ -53,7 +67,9 @@ final class BirthdayGift {
         value.put("name", name);
         value.put("priceFen", priceFen == null ? JSONObject.NULL : priceFen);
         value.put("purchaseSource", purchaseSource);
+        if (!productLink.isEmpty()) value.put("productLink", productLink);
         value.put("notes", notes);
+        if (recordedAt > 0) value.put("recordedAt", recordedAt);
         return value;
     }
 
@@ -63,7 +79,8 @@ final class BirthdayGift {
             Long priceFen = value.isNull("priceFen") ? null
                     : new BigDecimal(value.getString("priceFen")).longValueExact();
             return new BirthdayGift(value.getString("id"), personId, year, value.getString("name"),
-                    priceFen, value.optString("purchaseSource", ""), value.optString("notes", ""));
+                    priceFen, value.optString("purchaseSource", ""), value.optString("productLink", ""),
+                    value.optString("notes", ""), value.optLong("recordedAt", 0));
         } catch (ArithmeticException | NumberFormatException error) {
             throw new IllegalArgumentException("备份中的礼物年份或价格无效");
         }
