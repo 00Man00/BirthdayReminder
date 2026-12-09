@@ -1,10 +1,12 @@
 # 念念 · BirthdayReminder
 
+> **历史归档** · 此分支保存念念最早的 Web 在线版，已归档并停止维护。下方为保留的历史说明。 [当前 Android 原生离线版](https://github.com/00Man00/BirthdayReminder/tree/main)。
+
 念念是一款支持公历和农历的生日提醒工具。把亲友的生日记下来，提前留出时间准备礼物，生日当天也能记得送上祝福。送过什么，也可以按人和年份记下来。
 
 **当前源码 · Android 离线版 v0.12.0** · Android 8.0+ · 无需登录
 
-[Android 使用与构建说明](https://github.com/00Man00/BirthdayReminder/blob/codex/android-offline-mainland/README.md) · [v0.12.0 源码](https://github.com/00Man00/BirthdayReminder/tree/e386e31eb661d6639c27d5d62d681817d4b382a4)
+[Android 使用与构建说明](https://github.com/00Man00/BirthdayReminder/blob/main/README.md) · [v0.12.0 源码](https://github.com/00Man00/BirthdayReminder/tree/e386e31eb661d6639c27d5d62d681817d4b382a4)
 
 ## 下载与安装
 
@@ -34,9 +36,9 @@
 
 | 分支 | 用途 |
 | --- | --- |
-| [main](https://github.com/00Man00/BirthdayReminder/tree/main) | 默认分支、作品集入口和原始 Web 版。使用 ChatGPT 登录、Cloudflare D1 和 Resend。 |
-| [codex/android-apk-auth](https://github.com/00Man00/BirthdayReminder/tree/codex/android-apk-auth) | 历史 Android 联网方案。通过 WebView 打开站点，使用访问口令。 |
-| [codex/android-offline-mainland](https://github.com/00Man00/BirthdayReminder/tree/codex/android-offline-mainland) | 当前原生 Android 版。SQLite 本地存储，支持系统通知和可选 SMTP 邮件。 |
+| [archive/web-online](https://github.com/00Man00/BirthdayReminder/tree/archive/web-online) | 原始 Web 版。使用 ChatGPT 登录、Cloudflare D1 和 Resend。 |
+| [archive/android-webview](https://github.com/00Man00/BirthdayReminder/tree/archive/android-webview) | 历史 Android 联网方案。通过 WebView 打开站点，使用访问口令。 |
+| [main](https://github.com/00Man00/BirthdayReminder/tree/main) | 当前原生 Android 版。SQLite 本地存储，支持系统通知和可选 SMTP 邮件。 |
 
 Web 版的本地运行、部署与验证步骤见 [Web 版使用与部署指南](docs/WEB.md)，日常维护见 [运维与迁移指南](docs/OPERATIONS.md)。
 
