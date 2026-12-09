@@ -3,9 +3,7 @@ package com.manleo.niannian;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.ImageDecoder;
 import android.net.Uri;
-import android.os.Build;
 import android.util.AtomicFile;
 
 import java.io.DataInputStream;
@@ -14,7 +12,6 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 
 final class WidgetBackground {
     private static final int STORED_LONG_EDGE = 640;
@@ -60,8 +57,7 @@ final class WidgetBackground {
     }
 
     static int[] fitSize(int width, int height, int maxWidth, int maxHeight) {
-        float scale = Math.min(1, Math.min((float) maxWidth / width, (float) maxHeight / height));
-        return new int[]{Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))};
+        return LocalPhoto.fitSize(width, height, maxWidth, maxHeight);
     }
 
     static void save(Context context, int id, Bitmap photo, WidgetStyle style) throws IOException {
@@ -95,35 +91,6 @@ final class WidgetBackground {
     }
 
     static Bitmap decode(Context context, Uri uri) throws IOException {
-        Bitmap photo;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            photo = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.getContentResolver(), uri),
-                    (decoder, info, source) -> {
-                        int width = info.getSize().getWidth();
-                        int height = info.getSize().getHeight();
-                        int[] size = fitSize(width, height, STORED_LONG_EDGE, STORED_LONG_EDGE);
-                        decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-                        decoder.setTargetSize(size[0], size[1]);
-                    });
-        } else {
-            photo = decodeSampled(context, uri);
-        }
-        if (photo == null) throw new IOException("Unable to decode widget photo");
-        return photo;
-    }
-
-    private static Bitmap decodeSampled(Context context, Uri uri) throws IOException {
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inJustDecodeBounds = true;
-        try (InputStream input = context.getContentResolver().openInputStream(uri)) {
-            BitmapFactory.decodeStream(input, null, options);
-        }
-        options.inSampleSize = 1;
-        int longEdge = Math.max(options.outWidth, options.outHeight);
-        while (longEdge / options.inSampleSize > STORED_LONG_EDGE) options.inSampleSize *= 2;
-        options.inJustDecodeBounds = false;
-        try (InputStream input = context.getContentResolver().openInputStream(uri)) {
-            return BitmapFactory.decodeStream(input, null, options);
-        }
+        return LocalPhoto.decode(context, uri, STORED_LONG_EDGE);
     }
 }

@@ -4,10 +4,13 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 
 final class BirthdayGift {
     static final int MIN_YEAR = 1900;
     static final int MAX_YEAR = 9999;
+    static final int MAX_NOTES = 1000;
 
     final String id;
     final String personId;
@@ -18,9 +21,17 @@ final class BirthdayGift {
     final String productLink;
     final String notes;
     final long recordedAt;
+    final LocalDate sentOn;
+
+    record Snapshot(BirthdayGift gift, boolean includesSentDate) { }
 
     BirthdayGift(String id, String personId, int year, String name, Long priceFen,
                  String purchaseSource, String productLink, String notes, long recordedAt) {
+        this(id, personId, year, name, priceFen, purchaseSource, productLink, notes, recordedAt, null);
+    }
+
+    BirthdayGift(String id, String personId, int year, String name, Long priceFen,
+                 String purchaseSource, String productLink, String notes, long recordedAt, LocalDate sentOn) {
         this.id = id;
         this.personId = personId;
         this.year = year;
@@ -30,14 +41,22 @@ final class BirthdayGift {
         this.productLink = productLink.trim();
         this.notes = notes.trim();
         this.recordedAt = Math.max(0, recordedAt);
+        this.sentOn = sentOn;
 
         if (id.isBlank() || personId.isBlank()) throw new IllegalArgumentException("礼物记录缺少标识");
         validateYear(year);
-        if (this.name.isEmpty() || this.name.length() > 120) throw new IllegalArgumentException("礼物名称需为 1 到 120 个字符");
+        if (sentOn != null && (sentOn.getYear() < MIN_YEAR || sentOn.getYear() > MAX_YEAR)) {
+            throw new IllegalArgumentException("送礼日期需在 1900 到 9999 年之间");
+        }
+        validateDetails(this.name, priceFen, this.purchaseSource, this.productLink, this.notes);
+    }
+
+    static void validateDetails(String name, Long priceFen, String purchaseSource, String productLink, String notes) {
+        if (name.isEmpty() || name.length() > 120) throw new IllegalArgumentException("礼物名称需为 1 到 120 个字符");
         if (priceFen != null && priceFen < 0) throw new IllegalArgumentException("价格不能为负数");
-        if (this.purchaseSource.length() > 200) throw new IllegalArgumentException("购买渠道不能超过 200 个字符");
-        if (this.productLink.length() > 2000) throw new IllegalArgumentException("商品链接不能超过 2000 个字符");
-        if (this.notes.length() > 1000) throw new IllegalArgumentException("备注不能超过 1000 个字符");
+        if (purchaseSource.length() > 200) throw new IllegalArgumentException("购买渠道不能超过 200 个字符");
+        if (productLink.length() > 2000) throw new IllegalArgumentException("商品链接不能超过 2000 个字符");
+        if (notes.length() > MAX_NOTES) throw new IllegalArgumentException("备注不能超过 " + MAX_NOTES + " 个字符");
     }
 
     static void validateYear(int year) {
@@ -57,6 +76,10 @@ final class BirthdayGift {
     }
 
     String priceYuan() {
+        return formatPriceFen(priceFen);
+    }
+
+    static String formatPriceFen(Long priceFen) {
         return priceFen == null ? "" : BigDecimal.valueOf(priceFen, 2).toPlainString();
     }
 
@@ -70,6 +93,7 @@ final class BirthdayGift {
         if (!productLink.isEmpty()) value.put("productLink", productLink);
         value.put("notes", notes);
         if (recordedAt > 0) value.put("recordedAt", recordedAt);
+        value.put("sentOn", sentOn == null ? JSONObject.NULL : sentOn.toString());
         return value;
     }
 
@@ -80,7 +104,10 @@ final class BirthdayGift {
                     : new BigDecimal(value.getString("priceFen")).longValueExact();
             return new BirthdayGift(value.getString("id"), personId, year, value.getString("name"),
                     priceFen, value.optString("purchaseSource", ""), value.optString("productLink", ""),
-                    value.optString("notes", ""), value.optLong("recordedAt", 0));
+                    value.optString("notes", ""), value.optLong("recordedAt", 0),
+                    value.isNull("sentOn") ? null : LocalDate.parse(value.getString("sentOn")));
+        } catch (DateTimeParseException error) {
+            throw new IllegalArgumentException("备份中的实际送礼日期无效");
         } catch (ArithmeticException | NumberFormatException error) {
             throw new IllegalArgumentException("备份中的礼物年份或价格无效");
         }

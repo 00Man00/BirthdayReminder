@@ -14,6 +14,7 @@ final class Person {
     String id = UUID.randomUUID().toString();
     String name = "";
     String relationship = "朋友";
+    String groupId;
     String calendarType = "solar";
     int month = 1;
     int day = 1;
@@ -33,6 +34,7 @@ final class Person {
         value.id = id;
         value.name = name;
         value.relationship = relationship;
+        value.groupId = groupId;
         value.calendarType = calendarType;
         value.month = month;
         value.day = day;

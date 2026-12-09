@@ -3,14 +3,19 @@ package com.manleo.niannian;
 import android.app.Activity;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.View;
+import android.view.Gravity;
 import android.view.Window;
 import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.TextView;
 
 final class NiannianUi {
     private static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
@@ -29,8 +34,39 @@ final class NiannianUi {
         window.setStatusBarColor(paper);
         window.setNavigationBarColor(paper);
         View decor = window.getDecorView();
-        decor.setSystemUiVisibility(decor.getSystemUiVisibility()
-                | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        int lightBars = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        boolean dark = (activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        int flags = decor.getSystemUiVisibility();
+        decor.setSystemUiVisibility(dark ? flags & ~lightBars : flags | lightBars);
+    }
+
+    static TextView text(Context context, String text, int size, boolean bold, int color) {
+        TextView view = new TextView(context);
+        view.setText(text);
+        view.setTextSize(size);
+        view.setTextColor(context.getColor(color));
+        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return view;
+    }
+
+    static void showAvatar(FrameLayout frame, String name, byte[] photo, int diameter, boolean thumbnail) {
+        Context context = frame.getContext();
+        frame.removeAllViews();
+        frame.setBackground(shape(context, context.getColor(R.color.brand_gentle), diameter / 2, 0));
+        frame.setClipToOutline(true);
+        android.graphics.Bitmap bitmap = StoredPhoto.preview(photo, thumbnail);
+        if (bitmap == null) {
+            String glyph = name.isBlank() ? "念" : name.substring(0, name.offsetByCodePoints(0, 1));
+            TextView initial = text(context, glyph, Math.max(13, diameter / 2), true, R.color.brand_deep);
+            initial.setGravity(Gravity.CENTER);
+            frame.addView(initial, new FrameLayout.LayoutParams(-1, -1));
+        } else {
+            ImageView image = new ImageView(context);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            image.setImageBitmap(bitmap);
+            frame.addView(image, new FrameLayout.LayoutParams(-1, -1));
+        }
     }
 
     static GradientDrawable shape(Context context, int fill, int radius, int stroke) {
@@ -64,7 +100,7 @@ final class NiannianUi {
     static void styleButton(Button button, boolean primary) {
         Context context = button.getContext();
         int ink = context.getColor(primary ? R.color.on_brand : R.color.brand);
-        int fill = context.getColor(primary ? R.color.brand : R.color.card);
+        int fill = context.getColor(primary ? R.color.primary_fill : R.color.card);
         int border = primary ? 0 : context.getColor(R.color.line);
         StateListDrawable background = new StateListDrawable();
         background.addState(DISABLED, shape(context, context.getColor(R.color.surface), 23, 0));

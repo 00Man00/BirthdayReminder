@@ -10,8 +10,8 @@ android {
         applicationId "com.manleo.niannian"
         minSdk 26
         targetSdk 35
-        versionCode 15
-        versionName "0.12.0"
+        versionCode 18
+        versionName "0.15.0"
     }
 
     buildTypes {

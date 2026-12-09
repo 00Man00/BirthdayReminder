@@ -20,6 +20,20 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".AnnualReviewActivity"
+            android:exported="false"
+            android:enableOnBackInvokedCallback="true" />
+        <activity
+            android:name=".ContactNotesActivity"
+            android:exported="false"
+            android:enableOnBackInvokedCallback="true"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+        <activity
+            android:name=".GiftIdeaActivity"
+            android:exported="false"
+            android:enableOnBackInvokedCallback="true"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+        <activity
             android:name=".WidgetAppearanceActivity"
             android:exported="true"
             android:label="@string/widget_description">

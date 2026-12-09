@@ -1,21 +1,27 @@
 # 念念 · Android 离线版
 
-念念把亲友生日、提醒规则和礼物记录保存在手机本地。支持公历、农历和闰月，无需注册或登录。断网时也可以查看和编辑生日、接收本地通知。
+念念把亲友的生日、喜好、随手记和礼物保存在手机本地。支持公历、农历和闰月，无需注册或登录。断网时也可以查看和编辑记录、接收本地通知。
 
-**当前源码 · v0.12.0** · `versionCode 15` · Android 8.0+（API 26）
+**当前源码 · v0.15.0** · `versionCode 18` · Android 8.0+（API 26）
 
-[v0.12.0 源码](https://github.com/00Man00/BirthdayReminder/tree/e386e31eb661d6639c27d5d62d681817d4b382a4) · [项目首页](https://github.com/00Man00/BirthdayReminder/tree/main)
+[Android 离线版源码](https://github.com/00Man00/BirthdayReminder/tree/codex/android-offline-mainland) · [项目首页](https://github.com/00Man00/BirthdayReminder/tree/main)
 
 ## 下载与安装
 
-- **体验 v0.12.0** · 在 [GitHub Actions 构建](https://github.com/00Man00/BirthdayReminder/actions/runs/47639524889) 的 Artifacts 中下载 `app-debug.apk`，解压后打开 APK。下载需登录 GitHub，构建产物有保留期限。调试包和正式包使用不同签名，已装正式版时无法用调试包覆盖安装。
+- **体验 v0.15.0** · 打开 [Android APK 构建记录](https://github.com/00Man00/BirthdayReminder/actions/workflows/android-apk.yml?query=branch%3Acodex%2Fandroid-offline-mainland)，在成功构建的 Artifacts 中下载 `app-debug.apk`。下载需登录 GitHub，产物保留 14 天。覆盖安装时需使用与已安装版本相同的签名证书。
 - **下载 v0.9.2 正式版** · [签名安装包（ZIP）](https://github.com/00Man00/BirthdayReminder/releases/download/v0.9.2/niannian-android-v0.9.2-noncommercial.zip)。解压后打开 APK。
 
-## v0.12.0 更新
+## v0.15.0 更新
 
-在联系人列表里点开联系人即可进入生日详情。详情页会显示最近一次礼物记录，点「记一笔」就能添加，点「查看记录」可按年份回顾。
+- 从侧边菜单打开「年度心意」，按年回顾正式礼物、涉及的亲友、已记录金额、新增灵感和随手记。支持切换金额与数量趋势、查看每月礼物，以及按联系人当前关系分组汇总。
+- 正式礼物可填写实际送礼日期。缺少日期的旧记录按所属生日年份计入年度，在回顾中单独列出；缺少金额的记录单独计数。历史祝福次数因缺少完整记录而省略。详见 [统计口径与数据迁移](docs/ANDROID_APP_IMPLEMENTATION.md#0150-年度心意)。
+- 年度回顾卡片可预览并保存为 PNG。默认仅显示汇总，保存前可分别选择显示金额和姓名。
 
-新增礼物时，默认归到当前所看的那次生日，也可手动改年份。填礼物名称即可保存，金额可选。店铺或平台、商品链接和备注放在「更多」里，商品链接会随礼物一起备份。
+## 此前更新
+
+- **v0.14.0 · 亲友档案** · 自定义头像、关系分组、喜好标签和带照片的随手记。可在联系人列表按分组筛选，并将随手记转为礼物灵感。界面跟随系统深色模式。
+- **v0.13.0 · 礼物灵感** · 从侧边菜单收藏与筛选礼物。可在想好送给谁之后再关联亲友，送出时将灵感转入正式记录。
+- **v0.12.0 · 礼物记录** · 在生日详情记录本次礼物，填写可选的金额、店铺和商品链接，按生日年份回看。
 
 ## 使用
 
@@ -24,7 +30,7 @@
 3. 点开生日提醒可查看本次生日详情，选择「晚点提醒」或「标记已祝福」。标记后会停止这次生日的后续提醒，可撤销。
 4. 在 Android 桌面添加「念念」小组件，可查看最近生日的倒计时，调整底色、照片透明度和模糊程度。
 5. 需要邮件提醒时，可在应用内设置 QQ、163 或自定义 SSL SMTP。邮件发送需要网络，SMTP 授权码通过 Android Keystore 加密保存在本机。
-6. 用 JSON 导入导出联系人和礼物记录，支持导入原 Web 版的 `schemaVersion: 1` 备份。备份含联系人资料，需私下保存。SMTP 授权码需在新设备上重新配置。
+6. 用 JSON 备份联系人、喜好、随手记、礼物记录、灵感和相关照片。支持恢复早期 Android 备份及原 Web 版的 `schemaVersion: 1` 备份。备份含联系人资料，需私下保存。SMTP 授权码需在新设备上重新配置。
 
 <img src="docs/images/android-v0.9.2-widget-settings.png" alt="念念小组件设置，展示底色与照片调节" width="270">
 

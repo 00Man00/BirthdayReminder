@@ -11,17 +11,25 @@ import org.json.JSONException;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 final class BirthdayDatabase extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "niannian-offline.db";
-    private static final int DATABASE_VERSION = 4;
+    private static final int DATABASE_VERSION = 7;
+    private static final String[] IDEA_COLUMNS = {
+            "id", "name", "price_fen", "product_link", "purchase_source", "person_id", "notes",
+            "created_at", "status", "photo IS NOT NULL AS has_photo", "history_person_id", "history_gift_id"
+    };
 
     record Snooze(String personId, LocalDate birthday, long triggerAt) { }
 
     BirthdayDatabase(Context context) {
         super(context.getApplicationContext(), DATABASE_NAME, null, DATABASE_VERSION);
     }
+
+    ContactProfileStore profiles() { return new ContactProfileStore(this); }
 
     @Override
     public void onConfigure(SQLiteDatabase db) {
@@ -48,7 +56,10 @@ final class BirthdayDatabase extends SQLiteOpenHelper {
                 "dispatched_at INTEGER, " +
                 "PRIMARY KEY(person_id, occurrence_date, lead_days))");
         createBirthdayGifts(db);
+        addGiftDate(db);
         createBirthdayReminderState(db);
+        createGiftIdeas(db);
+        ContactProfileStore.create(db);
         saveSettings(db, new AppSettings());
     }
 
@@ -64,6 +75,13 @@ final class BirthdayDatabase extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE birthday_gifts ADD COLUMN product_link TEXT NOT NULL DEFAULT ''");
             db.execSQL("ALTER TABLE birthday_gifts ADD COLUMN recorded_at INTEGER NOT NULL DEFAULT 0");
         }
+        if (oldVersion < 5) createGiftIdeas(db);
+        if (oldVersion < 6) ContactProfileStore.create(db);
+        if (oldVersion < 7) addGiftDate(db);
+    }
+
+    private static void addGiftDate(SQLiteDatabase db) {
+        db.execSQL("ALTER TABLE birthday_gifts ADD COLUMN sent_on TEXT");
     }
 
     private static void createBirthdayReminderState(SQLiteDatabase db) {
@@ -80,6 +98,19 @@ final class BirthdayDatabase extends SQLiteOpenHelper {
                 "product_link TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL, recorded_at INTEGER NOT NULL DEFAULT 0, " +
                 "PRIMARY KEY(person_id, id))");
         db.execSQL("CREATE INDEX idx_birthday_gifts_person_year ON birthday_gifts(person_id, birthday_year DESC)");
+    }
+
+    private static void createGiftIdeas(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE gift_ideas (" +
+                "id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, price_fen INTEGER CHECK(price_fen >= 0), " +
+                "product_link TEXT NOT NULL, purchase_source TEXT NOT NULL, notes TEXT NOT NULL, " +
+                "person_id TEXT REFERENCES people(id) ON DELETE SET NULL, created_at INTEGER NOT NULL, " +
+                "status TEXT NOT NULL CHECK(status IN ('CONSIDERING', 'DECIDED', 'PURCHASED', 'GIVEN')), " +
+                "photo BLOB, history_person_id TEXT, history_gift_id TEXT, " +
+                "CHECK ((history_person_id IS NULL) = (history_gift_id IS NULL)), " +
+                "UNIQUE(history_person_id, history_gift_id), " +
+                "FOREIGN KEY(history_person_id, history_gift_id) REFERENCES birthday_gifts(person_id, id) ON DELETE SET NULL)");
+        db.execSQL("CREATE INDEX idx_gift_ideas_person_created ON gift_ideas(person_id, created_at DESC)");
     }
 
     List<Person> listPeople() {
@@ -102,17 +133,48 @@ final class BirthdayDatabase extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
+            ContactProfileStore.resolveGroup(db, person, person.groupId);
             upsertPerson(db, person);
             db.setTransactionSuccessful();
         } finally { db.endTransaction(); }
     }
 
-    void restoreBackup(List<Person> people, List<BirthdayGift> gifts, AppSettings settings) {
+    void restoreBackup(List<Person> people, List<BirthdayGift.Snapshot> gifts, List<GiftIdea.Snapshot> ideas,
+                       List<ContactGroup> groups, Map<String, ContactProfileStore.Snapshot> profiles, AppSettings settings) {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
-            for (Person person : people) upsertPerson(db, person);
-            for (BirthdayGift gift : gifts) saveGift(db, gift);
+            Map<String, String> groupIds = new HashMap<>();
+            for (ContactGroup group : groups) groupIds.put(group.id(), ContactProfileStore.restoreGroup(db, group));
+            for (Person person : people) {
+                ContactProfileStore.Snapshot profile = profiles.get(person.id);
+                if (profile != null) {
+                    String incoming = profile.groupId();
+                    ContactProfileStore.resolveGroup(db, person, groupIds.getOrDefault(incoming, incoming));
+                } else {
+                    Person local = getPerson(person.id);
+                    String groupId = local == null ? ContactProfileStore.legacyGroup(db, person.relationship) : local.groupId;
+                    ContactProfileStore.resolveGroup(db, person, groupId);
+                }
+                upsertPerson(db, person);
+                if (profile != null) ContactProfileStore.restore(db, person.id, profile);
+            }
+            for (BirthdayGift.Snapshot snapshot : gifts) {
+                BirthdayGift gift = snapshot.gift();
+                // Another device may have converted this idea for a different recipient.
+                GiftIdea.History local = gift.id.startsWith(GiftIdea.HISTORY_PREFIX) ? findConvertedGift(db, gift.id) : null;
+                if (local == null || local.personId().equals(gift.personId)) saveGift(db, gift, snapshot.includesSentDate());
+            }
+            for (GiftIdea.Snapshot snapshot : ideas) {
+                GiftIdea idea = snapshot.idea();
+                upsertIdea(db, idea, true, snapshot.photo());
+                GiftIdea.History history = findConvertedGift(db, GiftIdea.historyId(idea.id()));
+                if (history == null && idea.history() != null) throw new IllegalArgumentException("备份缺少灵感关联的生日礼物");
+                if (history != null) {
+                    db.update("gift_ideas", historyValues(history), "id = ? AND history_gift_id IS NULL",
+                            new String[]{idea.id()});
+                }
+            }
             if (settings != null) saveSettings(db, settings);
             db.setTransactionSuccessful();
         } finally {
@@ -147,6 +209,33 @@ final class BirthdayDatabase extends SQLiteOpenHelper {
         return result;
     }
 
+    AnnualReview.Data annualReview() {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransactionNonExclusive();
+        try {
+            List<AnnualReview.Entry> gifts = new ArrayList<>();
+            try (Cursor cursor = db.rawQuery("SELECT g.*, p.name AS recipient_name, p.group_id, c.name AS group_name, " +
+                    "CASE WHEN i.photo IS NOT NULL THEN i.id END AS photo_idea FROM birthday_gifts g " +
+                    "JOIN people p ON p.id = g.person_id LEFT JOIN contact_groups c ON c.id = p.group_id " +
+                    "LEFT JOIN gift_ideas i ON i.history_person_id = g.person_id AND i.history_gift_id = g.id", null)) {
+                while (cursor.moveToNext()) {
+                    gifts.add(new AnnualReview.Entry(readGift(cursor), string(cursor, "recipient_name"),
+                            string(cursor, "group_id"), string(cursor, "group_name"), string(cursor, "photo_idea")));
+                }
+            }
+            Map<Integer, Integer> ideas = new HashMap<>();
+            try (Cursor cursor = db.rawQuery("SELECT created_at FROM gift_ideas", null)) {
+                while (cursor.moveToNext()) ideas.merge(AnnualReview.ideaYear(cursor.getLong(0)), 1, Integer::sum);
+            }
+            Map<Integer, Integer> notes = new HashMap<>();
+            try (Cursor cursor = db.rawQuery("SELECT substr(note_date, 1, 4), count(*) FROM contact_notes GROUP BY 1", null)) {
+                while (cursor.moveToNext()) notes.put(cursor.getInt(0), cursor.getInt(1));
+            }
+            db.setTransactionSuccessful();
+            return new AnnualReview.Data(gifts, ideas, notes);
+        } finally { db.endTransaction(); }
+    }
+
     BirthdayGift latestGift(String personId) {
         try (Cursor cursor = getReadableDatabase().query("birthday_gifts", null, "person_id = ?",
                 new String[]{personId}, null, null, "birthday_year DESC, recorded_at DESC, name COLLATE NOCASE, id", "1")) {
@@ -157,16 +246,32 @@ final class BirthdayDatabase extends SQLiteOpenHelper {
     private static BirthdayGift readGift(Cursor cursor) {
         int priceColumn = cursor.getColumnIndexOrThrow("price_fen");
         Long priceFen = cursor.isNull(priceColumn) ? null : cursor.getLong(priceColumn);
+        String sentOn = string(cursor, "sent_on");
         return new BirthdayGift(string(cursor, "id"), string(cursor, "person_id"), integer(cursor, "birthday_year"),
                 string(cursor, "name"), priceFen, string(cursor, "purchase_source"),
-                string(cursor, "product_link"), string(cursor, "notes"), longValue(cursor, "recorded_at"));
+                string(cursor, "product_link"), string(cursor, "notes"), longValue(cursor, "recorded_at"),
+                sentOn == null ? null : LocalDate.parse(sentOn));
     }
 
     void saveGift(BirthdayGift gift) {
-        saveGift(getWritableDatabase(), gift);
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            saveGift(db, gift, true);
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
     }
 
-    private static void saveGift(SQLiteDatabase db, BirthdayGift gift) {
+    private static void saveGift(SQLiteDatabase db, BirthdayGift gift, boolean replaceDate) {
+        ContentValues values = giftValues(gift);
+        if (!replaceDate) values.remove("sent_on");
+        // Updating in place keeps any gift idea linked to the history row.
+        if (db.update("birthday_gifts", values, "person_id = ? AND id = ?", new String[]{gift.personId, gift.id}) == 0) {
+            db.insertOrThrow("birthday_gifts", null, values);
+        }
+    }
+
+    private static ContentValues giftValues(BirthdayGift gift) {
         ContentValues values = new ContentValues();
         values.put("id", gift.id);
         values.put("person_id", gift.personId);
@@ -177,11 +282,143 @@ final class BirthdayDatabase extends SQLiteOpenHelper {
         values.put("product_link", gift.productLink);
         values.put("notes", gift.notes);
         values.put("recorded_at", gift.recordedAt);
-        db.replaceOrThrow("birthday_gifts", null, values);
+        values.put("sent_on", gift.sentOn == null ? null : gift.sentOn.toString());
+        return values;
     }
 
     void deleteGift(BirthdayGift gift) {
         getWritableDatabase().delete("birthday_gifts", "person_id = ? AND id = ?", new String[]{gift.personId, gift.id});
+    }
+
+    BirthdayGift getGift(GiftIdea.History history) {
+        try (Cursor cursor = getReadableDatabase().query("birthday_gifts", null, "person_id = ? AND id = ?",
+                new String[]{history.personId(), history.giftId()}, null, null, null)) {
+            return cursor.moveToFirst() ? readGift(cursor) : null;
+        }
+    }
+
+    boolean isGiftLinked(BirthdayGift gift) {
+        try (Cursor cursor = getReadableDatabase().query("gift_ideas", new String[]{"id"},
+                "history_person_id = ? AND history_gift_id = ?", new String[]{gift.personId, gift.id},
+                null, null, null, "1")) {
+            return cursor.moveToFirst();
+        }
+    }
+
+    private static GiftIdea.History findConvertedGift(SQLiteDatabase db, String giftId) {
+        try (Cursor cursor = db.query("birthday_gifts", new String[]{"person_id"}, "id = ?",
+                new String[]{giftId}, null, null, "recorded_at, person_id", "1")) {
+            return cursor.moveToFirst() ? new GiftIdea.History(cursor.getString(0), giftId) : null;
+        }
+    }
+
+    List<GiftIdea> listIdeas(String personId, boolean unsentOnly) {
+        String where = personId == null ? "1" : "person_id = ?";
+        if (unsentOnly) where += " AND status <> 'GIVEN'";
+        List<GiftIdea> result = new ArrayList<>();
+        try (Cursor cursor = getReadableDatabase().query("gift_ideas", IDEA_COLUMNS, where,
+                personId == null ? null : new String[]{personId}, null, null, "created_at DESC, id")) {
+            while (cursor.moveToNext()) result.add(readIdea(cursor));
+        }
+        return result;
+    }
+
+    GiftIdea getIdea(String id) {
+        return getIdea(getReadableDatabase(), id);
+    }
+
+    private static GiftIdea getIdea(SQLiteDatabase db, String id) {
+        try (Cursor cursor = db.query("gift_ideas", IDEA_COLUMNS, "id = ?", new String[]{id}, null, null, null)) {
+            return cursor.moveToFirst() ? readIdea(cursor) : null;
+        }
+    }
+
+    private static GiftIdea readIdea(Cursor cursor) {
+        int priceColumn = cursor.getColumnIndexOrThrow("price_fen");
+        Long price = cursor.isNull(priceColumn) ? null : cursor.getLong(priceColumn);
+        String historyGift = string(cursor, "history_gift_id");
+        GiftIdea.History history = historyGift == null ? null
+                : new GiftIdea.History(string(cursor, "history_person_id"), historyGift);
+        return new GiftIdea(string(cursor, "id"), string(cursor, "name"), price, string(cursor, "product_link"),
+                string(cursor, "purchase_source"), string(cursor, "person_id"), string(cursor, "notes"),
+                longValue(cursor, "created_at"), GiftIdea.Status.valueOf(string(cursor, "status")),
+                integer(cursor, "has_photo") != 0, history);
+    }
+
+    byte[] getIdeaPhoto(String id) {
+        try (Cursor cursor = getReadableDatabase().query("gift_ideas", new String[]{"photo"}, "id = ?",
+                new String[]{id}, null, null, null)) {
+            return cursor.moveToFirst() ? cursor.getBlob(0) : null;
+        }
+    }
+
+    void saveIdea(GiftIdea idea, boolean replacePhoto, byte[] photo) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            upsertIdea(db, idea, replacePhoto, photo);
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+    }
+
+    private static void upsertIdea(SQLiteDatabase db, GiftIdea idea, boolean replacePhoto, byte[] photo) {
+        ContentValues values = new ContentValues();
+        values.put("id", idea.id());
+        values.put("name", idea.name());
+        values.put("price_fen", idea.priceFen());
+        values.put("product_link", idea.productLink());
+        values.put("purchase_source", idea.purchaseSource());
+        values.put("person_id", idea.personId());
+        values.put("notes", idea.notes());
+        values.put("created_at", idea.createdAt());
+        values.put("status", idea.status().name());
+        if (replacePhoto) values.put("photo", photo);
+        if (db.update("gift_ideas", values, "id = ?", new String[]{idea.id()}) == 0) {
+            db.insertOrThrow("gift_ideas", null, values);
+        }
+    }
+
+    void setIdeaStatus(String id, GiftIdea.Status status) {
+        ContentValues values = new ContentValues();
+        values.put("status", status.name());
+        getWritableDatabase().update("gift_ideas", values, "id = ?", new String[]{id});
+    }
+
+    void deleteIdea(String id) {
+        getWritableDatabase().delete("gift_ideas", "id = ?", new String[]{id});
+    }
+
+    GiftIdea.History convertIdea(String id, String personId, int year, Long actualPrice, LocalDate sentOn) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            GiftIdea idea = getIdea(db, id);
+            if (idea == null) throw new IllegalArgumentException("这条礼物灵感已删除");
+            if (idea.history() != null) {
+                db.setTransactionSuccessful();
+                return idea.history();
+            }
+            if (idea.status() != GiftIdea.Status.GIVEN) throw new IllegalArgumentException("请先标记为已送出");
+            if (personId == null) throw new IllegalArgumentException("请选择收礼人");
+            GiftIdea.History history = findConvertedGift(db, GiftIdea.historyId(id));
+            if (history == null) {
+                BirthdayGift gift = idea.toGift(personId, year, actualPrice, System.currentTimeMillis(), sentOn);
+                db.insertOrThrow("birthday_gifts", null, giftValues(gift));
+                history = new GiftIdea.History(gift.personId, gift.id);
+            }
+            ContentValues values = historyValues(history);
+            values.put("person_id", history.personId());
+            db.update("gift_ideas", values, "id = ?", new String[]{id});
+            db.setTransactionSuccessful();
+            return history;
+        } finally { db.endTransaction(); }
+    }
+
+    private static ContentValues historyValues(GiftIdea.History history) {
+        ContentValues values = new ContentValues();
+        values.put("history_person_id", history.personId());
+        values.put("history_gift_id", history.giftId());
+        return values;
     }
 
     AppSettings getSettings() {
@@ -343,6 +580,7 @@ final class BirthdayDatabase extends SQLiteOpenHelper {
         values.put("id", person.id);
         values.put("name", person.name);
         values.put("relationship", person.relationship);
+        values.put("group_id", person.groupId);
         values.put("calendar_type", person.calendarType);
         values.put("month", person.month);
         values.put("day", person.day);
@@ -364,6 +602,7 @@ final class BirthdayDatabase extends SQLiteOpenHelper {
         person.id = string(cursor, "id");
         person.name = string(cursor, "name");
         person.relationship = string(cursor, "relationship");
+        person.groupId = string(cursor, "group_id");
         person.calendarType = string(cursor, "calendar_type");
         person.month = integer(cursor, "month");
         person.day = integer(cursor, "day");

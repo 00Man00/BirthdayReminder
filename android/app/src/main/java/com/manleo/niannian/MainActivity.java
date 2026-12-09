@@ -10,6 +10,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
@@ -23,6 +24,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
+import android.text.InputFilter;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.RelativeSizeSpan;
@@ -37,6 +39,8 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -69,15 +73,19 @@ import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
 public final class MainActivity extends Activity {
+    private static final String ACTION_OPEN_PROFILE = "com.manleo.niannian.OPEN_PROFILE";
+
+    static Intent profileIntent(Context context, String personId) {
+        return new Intent(context, MainActivity.class).setAction(ACTION_OPEN_PROFILE)
+                .putExtra(ReminderScheduler.EXTRA_PERSON_ID, personId);
+    }
     private static final int IMPORT_REQUEST = 21;
     private static final int EXPORT_REQUEST = 22;
     private static final int NOTIFICATION_REQUEST = 23;
+    private static final int AVATAR_REQUEST = 24;
     private static final ZoneId CHINA_ZONE = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter REMINDER_TIME = DateTimeFormatter
             .ofPattern("yyyy年M月d日 HH:mm", Locale.CHINA).withZone(CHINA_ZONE);
-    private static final String[] RELATIONSHIP_CHOICES = {
-            "家人", "伴侣", "好朋友", "朋友", "同事", "同学", "客户", "其他", "自定义关系…"
-    };
     private static final String[] LUNAR_MONTHS = {
             "正月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "冬月", "腊月"
     };
@@ -89,10 +97,15 @@ public final class MainActivity extends Activity {
     private static final int[] REMINDER_CHOICES = {30, 7, 3, 1, 0};
 
     private BirthdayDatabase database;
+    private ContactProfileStore profiles;
     private final List<Person> people = new ArrayList<>();
     private final List<Person> visiblePeople = new ArrayList<>();
     private final Map<String, BirthdayCalculator.Occurrence> upcomingById = new HashMap<>();
-    private String relationshipFilter;
+    private String groupFilter;
+    private String profilePersonId;
+    private String profileOccurrence;
+    private boolean profileBirthdayExpanded;
+    private String avatarTarget;
     private String searchQuery = "";
     private boolean sortByDate = true;
     private Button relationshipFilterButton;
@@ -110,17 +123,20 @@ public final class MainActivity extends Activity {
     private boolean exactAlarmsAllowed;
     private AlertDialog birthdayDetailsDialog;
     private AlertDialog reminderSettingsDialog;
+    private Runnable refreshOpenProfile;
     private Runnable refreshOpenReminderStatus;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         if (state != null) {
-            relationshipFilter = state.getString("relationshipFilter");
+            groupFilter = state.getString("groupFilter");
+            avatarTarget = state.getString("avatarTarget");
             searchQuery = state.getString("searchQuery", "");
             sortByDate = state.getBoolean("sortByDate", true);
         }
         database = new BirthdayDatabase(this);
+        profiles = database.profiles();
         NiannianUi.styleWindow(this);
         View screen = buildScreen();
         screen.setFitsSystemWindows(true);
@@ -129,6 +145,16 @@ public final class MainActivity extends Activity {
         exactAlarmsAllowed = ReminderScheduler.canScheduleExact(this);
         ReminderScheduler.scheduleAll(this);
         openReminderIntent(getIntent());
+        if (state != null && birthdayDetailsDialog == null && reminderSettingsDialog == null) {
+            String personId = state.getString("profilePersonId");
+            Person person = personId == null ? null : database.getPerson(personId);
+            if (person != null) {
+                String date = state.getString("profileOccurrence");
+                BirthdayCalculator.Occurrence occurrence = date == null ? null
+                        : ReminderPlan.occurrenceOn(person, LocalDate.parse(date));
+                showBirthdayDetails(person, occurrence, state.getBoolean("profileBirthdayExpanded"));
+            }
+        }
     }
 
     @Override
@@ -140,6 +166,7 @@ public final class MainActivity extends Activity {
             ReminderScheduler.scheduleAll(this);
         }
         refresh();
+        if (refreshOpenProfile != null) refreshOpenProfile.run();
         if (refreshOpenReminderStatus != null) refreshOpenReminderStatus.run();
     }
 
@@ -152,6 +179,19 @@ public final class MainActivity extends Activity {
 
     private void openReminderIntent(Intent intent) {
         if (intent == null) return;
+        if (ACTION_OPEN_PROFILE.equals(intent.getAction())) {
+            setIntent(new Intent(this, MainActivity.class));
+            String id = intent.getStringExtra(ReminderScheduler.EXTRA_PERSON_ID);
+            Person person = id == null ? null : database.getPerson(id);
+            if (person == null) toast("这条联系人资料已删除");
+            else {
+                BirthdayCalculator.Occurrence next = null;
+                try { next = BirthdayCalculator.nextOccurrence(person, LocalDate.now(CHINA_ZONE)); }
+                catch (IllegalArgumentException ignored) { }
+                showBirthdayDetails(person, next);
+            }
+            return;
+        }
         if (ReminderReceiver.ACTION_OPEN_REMINDER_SETTINGS.equals(intent.getAction())) {
             setIntent(new Intent(this, MainActivity.class));
             showSettingsDialog();
@@ -170,7 +210,7 @@ public final class MainActivity extends Activity {
         try {
             BirthdayCalculator.Occurrence occurrence = ReminderPlan.occurrenceOn(person, LocalDate.parse(date));
             if (occurrence == null) occurrence = BirthdayCalculator.nextOccurrence(person, LocalDate.now(CHINA_ZONE));
-            showBirthdayDetails(new BirthdayCalculator.Upcoming(person, occurrence));
+            showBirthdayDetails(person, occurrence, true);
         } catch (DateTimeParseException | IllegalArgumentException error) {
             toast("无法打开这次生日");
         }
@@ -178,7 +218,11 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onSaveInstanceState(Bundle state) {
-        state.putString("relationshipFilter", relationshipFilter);
+        state.putString("groupFilter", groupFilter);
+        state.putString("profilePersonId", profilePersonId);
+        state.putString("profileOccurrence", profileOccurrence);
+        state.putBoolean("profileBirthdayExpanded", profileBirthdayExpanded);
+        state.putString("avatarTarget", avatarTarget);
         state.putString("searchQuery", searchQuery);
         state.putBoolean("sortByDate", sortByDate);
         super.onSaveInstanceState(state);
@@ -228,7 +272,7 @@ public final class MainActivity extends Activity {
         ImageButton mark = new ImageButton(this);
         mark.setImageResource(R.drawable.ic_brand_mark);
         mark.setScaleType(ImageView.ScaleType.CENTER);
-        mark.setBackground(NiannianUi.pressable(this, getColor(R.color.brand_deep), 16, 0, true));
+        mark.setBackground(NiannianUi.pressable(this, getColor(R.color.hero_start), 16, 0, true));
         mark.setPadding(0, 0, 0, 0);
         mark.setContentDescription("念念，打开侧边菜单");
         mark.setOnClickListener(view -> showSideMenu());
@@ -265,7 +309,7 @@ public final class MainActivity extends Activity {
         ImageView mark = new ImageView(this);
         mark.setImageResource(R.drawable.ic_brand_mark);
         mark.setScaleType(ImageView.ScaleType.CENTER);
-        mark.setBackground(roundRect(getColor(R.color.brand_deep), 16));
+        mark.setBackground(roundRect(getColor(R.color.hero_start), 16));
         heading.addView(mark, new LinearLayout.LayoutParams(dp(48), dp(48)));
         heading.addView(text("念念", 25, true),
                 margins(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 12, 0, 0, 0));
@@ -280,6 +324,9 @@ public final class MainActivity extends Activity {
         LinearLayout reminder = drawerGroup(panel, "提醒");
         addMenuItem(reminder, drawer, "提醒设置", this::showSettingsDialog);
         LinearLayout data = drawerGroup(panel, "生日资料");
+        addMenuItem(data, drawer, "年度心意", () -> startActivity(new Intent(this, AnnualReviewActivity.class)));
+        addMenuItem(data, drawer, "礼物灵感", () -> startActivity(GiftIdeaActivity.intent(this, null, null, false)));
+        addMenuItem(data, drawer, "管理关系分组", this::showGroupManager);
         addMenuItem(data, drawer, "导入备份", this::chooseImport);
         addMenuItem(data, drawer, "导出备份", this::chooseExport);
         LinearLayout widget = drawerGroup(panel, "桌面");
@@ -362,14 +409,14 @@ public final class MainActivity extends Activity {
         summaryKicker = text("下次生日", 13, true);
         summaryKicker.setTextColor(getColor(R.color.amber));
         summary = text("", 50, true);
-        summary.setTextColor(getColor(R.color.on_brand));
+        summary.setTextColor(getColor(R.color.hero_text));
         summary.setLetterSpacing(-0.02f);
         summaryMeta = text("", 17, true);
-        summaryMeta.setTextColor(getColor(R.color.on_brand));
+        summaryMeta.setTextColor(getColor(R.color.hero_text));
         summaryMeta.setMaxLines(2);
         summaryMeta.setEllipsize(android.text.TextUtils.TruncateAt.END);
         summaryDate = text("", 12, false);
-        summaryDate.setTextColor(getColor(R.color.on_brand_muted));
+        summaryDate.setTextColor(getColor(R.color.hero_subtext));
         summaryAction = secondaryButton("查看生日");
         summaryAction.setBackground(NiannianUi.pressable(this, getColor(R.color.brand_gentle), 23, 0, false));
         LinearLayout footer = horizontal();
@@ -427,7 +474,7 @@ public final class MainActivity extends Activity {
         header.addView(search, margins(matchWrap(), 0, 3, 0, 8));
 
         LinearLayout filters = horizontal();
-        relationshipFilterButton = secondaryButton("全部关系  ▾");
+        relationshipFilterButton = secondaryButton("全部分组  ▾");
         relationshipFilterButton.setSingleLine(true);
         relationshipFilterButton.setEllipsize(android.text.TextUtils.TruncateAt.END);
         relationshipFilterButton.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
@@ -496,35 +543,59 @@ public final class MainActivity extends Activity {
     }
 
     private void showBirthdayDetails(Person person, BirthdayCalculator.Occurrence occurrence) {
+        showBirthdayDetails(person, occurrence, false);
+    }
+
+    private void showBirthdayDetails(Person person, BirthdayCalculator.Occurrence occurrence, boolean expandBirthday) {
         if (birthdayDetailsDialog != null) birthdayDetailsDialog.dismiss();
         LocalDate today = LocalDate.now(CHINA_ZONE);
         LocalDate date = occurrence == null ? null : occurrence.date;
         BirthdayCalculator.Upcoming birthday = occurrence == null ? null : new BirthdayCalculator.Upcoming(person, occurrence);
+        profilePersonId = person.id;
+        profileOccurrence = date == null ? null : date.toString();
+        profileBirthdayExpanded = expandBirthday;
         ScrollView scroll = new ScrollView(this);
         LinearLayout details = vertical();
         details.setPadding(dp(20), dp(12), dp(20), dp(12));
         scroll.addView(details);
+        Runnable refreshAvatar = addProfileHeader(details, person);
+        LinearLayout facts = formGroup(details, "生日");
+        long days = birthday == null ? 0 : birthday.occurrence.daysFrom(today);
         if (birthday != null) {
-            long days = birthday.occurrence.daysFrom(today);
             String status = days == 0 ? "就是今天" : days > 0 ? "还有 " + days + " 天" : "已过 " + -days + " 天";
-            details.addView(dialogIntro(status, formatDate(date)), margins(matchWrap(), 0, 0, 0, 12));
-            addGiftSection(details, person, date.getYear());
-            addBirthdayActions(details, birthday, days);
-        } else {
-            addGiftSection(details, person, today.getYear());
+            facts.addView(text(formatDate(date), 18, true), margins(matchWrap(), 0, 0, 0, 5));
+            TextView countdown = text(status, 14, true);
+            countdown.setTextColor(getColor(R.color.brand));
+            facts.addView(countdown, margins(matchWrap(), 0, 0, 0, 6));
         }
-        LinearLayout facts = formGroup(details, "生日资料");
-        addBirthdayDetail(facts, "生日", person.birthdayLabel());
-        addBirthdayDetail(facts, "关系", relationshipName(person.relationship));
-        if (person.birthYear != null) addBirthdayDetail(facts, "出生年份", person.birthYear + " 年");
+        TextView birthdayLabel = helperText(person.birthdayLabel());
+        if (person.birthYear != null) birthdayLabel.append(" · " + person.birthYear + " 年生");
         Integer birthdayAge = birthday == null ? null : birthday.ageAtBirthday();
-        if (birthdayAge != null) addBirthdayDetail(facts, "这次生日年龄", birthdayAge + " 岁");
+        if (birthdayAge != null) birthdayLabel.append(" · " + birthdayAge + " 岁");
+        facts.addView(birthdayLabel, matchWrap());
         StringJoiner reminders = new StringJoiner("、");
         for (int day : person.reminderDays) reminders.add(day == 0 ? "当天" : "提前 " + day + " 天");
-        addBirthdayDetail(facts, "提醒安排", person.active ? reminders.toString() : "已暂停");
-        if (!person.notes.isBlank()) addBirthdayDetail(facts, "备注", person.notes);
+        facts.addView(helperText("提醒 · " + (person.active ? reminders.toString() : "已暂停")),
+                margins(matchWrap(), 0, 8, 0, 5));
+        if (birthday != null) {
+            LinearLayout actions = vertical();
+            addBirthdayActions(actions, birthday, days);
+            actions.setVisibility(expandBirthday ? View.VISIBLE : View.GONE);
+            Button more = secondaryButton(expandBirthday ? "收起生日操作" : "更多生日操作");
+            more.setOnClickListener(view -> {
+                profileBirthdayExpanded = !profileBirthdayExpanded;
+                actions.setVisibility(profileBirthdayExpanded ? View.VISIBLE : View.GONE);
+                more.setText(profileBirthdayExpanded ? "收起生日操作" : "更多生日操作");
+            });
+            facts.addView(more, margins(matchWrap(), 0, 6, 0, 5));
+            facts.addView(actions, matchWrap());
+        }
+        addPreferencesSection(details, person);
+        Runnable refreshNotes = addNotesSection(details, person);
+        Runnable refreshIdeas = addGiftIdeasSection(details, person);
+        Runnable refreshHistory = addGiftSection(details, person, date == null ? today.getYear() : date.getYear());
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(person.name + "的生日")
+                .setTitle("亲友档案")
                 .setView(scroll)
                 .setNegativeButton("编辑资料", null)
                 .setPositiveButton("关闭", null)
@@ -535,14 +606,183 @@ public final class MainActivity extends Activity {
                     showPersonDialog(person, saved -> {
                         BirthdayCalculator.Occurrence sameBirthday =
                                 date == null ? null : ReminderPlan.occurrenceOn(saved, date);
-                        showBirthdayDetails(saved, sameBirthday == null ? upcomingById.get(saved.id) : sameBirthday);
+                        showBirthdayDetails(saved, sameBirthday == null ? upcomingById.get(saved.id) : sameBirthday,
+                                profileBirthdayExpanded);
                     }));
         });
         dialog.setOnDismissListener(ignored -> {
-            if (birthdayDetailsDialog == dialog) birthdayDetailsDialog = null;
+            if (birthdayDetailsDialog == dialog) {
+                birthdayDetailsDialog = null;
+                refreshOpenProfile = null;
+                profilePersonId = null;
+                profileOccurrence = null;
+            }
         });
         birthdayDetailsDialog = dialog;
+        refreshOpenProfile = () -> {
+            refreshAvatar.run();
+            refreshHistory.run();
+            refreshIdeas.run();
+            refreshNotes.run();
+        };
         dialog.show();
+    }
+
+    private Runnable addProfileHeader(LinearLayout details, Person person) {
+        LinearLayout header = horizontal();
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout avatarButton = new FrameLayout(this);
+        avatarButton.setContentDescription("编辑头像");
+        avatarButton.setFocusable(true);
+        avatarButton.setOnClickListener(view -> showAvatarOptions(person));
+        FrameLayout avatar = new FrameLayout(this);
+        avatarButton.addView(avatar, new FrameLayout.LayoutParams(dp(62), dp(62)));
+        TextView pencil = text("✎", 13, true);
+        pencil.setGravity(Gravity.CENTER);
+        pencil.setTextColor(getColor(R.color.on_brand));
+        pencil.setBackground(roundRect(getColor(R.color.primary_fill), 10));
+        pencil.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        avatarButton.addView(pencil, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.BOTTOM | Gravity.END));
+        header.addView(avatarButton, new LinearLayout.LayoutParams(dp(62), dp(62)));
+        LinearLayout copy = vertical();
+        TextView name = text(person.name, 24, true);
+        name.setMaxLines(3);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        copy.addView(name, matchWrap());
+        TextView relation = helperText(person.relationship.isBlank() ? "未分组" : person.relationship);
+        relation.setMaxLines(2);
+        relation.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        copy.addView(relation, margins(matchWrap(), 0, 7, 0, 0));
+        header.addView(copy, margins(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 13, 0, 0, 0));
+        details.addView(header, margins(matchWrap(), 2, 0, 2, 12));
+        if (!person.notes.isBlank()) {
+            TextView notes = text(person.notes, 14, false);
+            notes.setMaxLines(3);
+            notes.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            notes.setOnClickListener(view -> notes.setMaxLines(notes.getMaxLines() == 3 ? Integer.MAX_VALUE : 3));
+            details.addView(notes, margins(matchWrap(), 2, 0, 2, 15));
+        }
+        Runnable refresh = () -> NiannianUi.showAvatar(avatar, person.name, profiles.avatar(person.id), 62, false);
+        refresh.run();
+        return refresh;
+    }
+
+    private void showAvatarOptions(Person person) {
+        if (profiles.avatar(person.id) == null) {
+            chooseAvatar(person.id);
+            return;
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("联系人头像")
+                .setItems(new String[]{"更换头像", "移除头像"}, (shown, index) -> {
+                    if (index == 0) chooseAvatar(person.id);
+                    else {
+                        profiles.saveAvatar(person.id, null);
+                        refreshAvatarDisplays();
+                    }
+                }).setNegativeButton("取消", null).create();
+        dialog.setOnShowListener(ignored -> styleDialog(dialog));
+        dialog.show();
+    }
+
+    private void chooseAvatar(String personId) {
+        avatarTarget = personId;
+        try { StoredPhoto.openPicker(this, AVATAR_REQUEST); }
+        catch (ActivityNotFoundException error) {
+            avatarTarget = null;
+            toast("没有可用的图片选择器");
+        }
+    }
+
+    private void refreshAvatarDisplays() {
+        adapter.notifyDataSetChanged();
+        if (refreshOpenProfile != null) refreshOpenProfile.run();
+    }
+
+    private void addPreferencesSection(LinearLayout details, Person person) {
+        LinearLayout card = formGroup(details, "喜好档案");
+        LinearLayout content = vertical();
+        card.addView(content, matchWrap());
+        renderPreferences(content, person.id);
+    }
+
+    private void renderPreferences(LinearLayout content, String personId) {
+        content.removeAllViews();
+        List<ContactPreference> preferences = profiles.preferences(personId);
+        Runnable refresh = () -> renderPreferences(content, personId);
+        for (ContactPreference.Kind kind : ContactPreference.Kind.values()) {
+            LinearLayout row = horizontal();
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(text(kind.label, 14, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            Button add = secondaryButton("＋ 添加");
+            add.setContentDescription("添加" + kind.label + "标签");
+            add.setOnClickListener(view -> editPreference(personId, kind, null, refresh));
+            row.addView(add);
+            content.addView(row, margins(matchWrap(), 0, 0, 0, 5));
+            LinearLayout chips = horizontal();
+            for (ContactPreference preference : preferences) {
+                if (preference.kind() != kind) continue;
+                Button label = secondaryButton(preference.label());
+                label.setSingleLine(true);
+                label.setMaxWidth(dp(220));
+                label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                label.setContentDescription("编辑" + kind.label + "标签 " + preference.label());
+                label.setOnClickListener(view -> editPreference(personId, kind, preference, refresh));
+                chips.addView(label, margins(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT), 0, 0, 5, 0));
+            }
+            if (chips.getChildCount() > 0) {
+                HorizontalScrollView strip = new HorizontalScrollView(this);
+                strip.setHorizontalScrollBarEnabled(false);
+                strip.addView(chips);
+                content.addView(strip, margins(matchWrap(), 0, 0, 0, 8));
+            }
+        }
+    }
+
+    private void editPreference(String personId, ContactPreference.Kind kind, ContactPreference existing, Runnable refresh) {
+        EditText input = edit(existing == null ? "" : existing.label(), "例如 茉莉花");
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle((existing == null ? "添加" : "编辑") + kind.label + "标签")
+                .setView(shortForm(input)).setNegativeButton("取消", null).setPositiveButton("保存", null);
+        if (existing != null) builder.setNeutralButton("删除", (ignored, which) -> {
+            profiles.deletePreference(existing);
+            refresh.run();
+        });
+        showInlineEditor(builder, input, () -> {
+            String id = existing == null ? UUID.randomUUID().toString() : existing.id();
+            profiles.savePreference(new ContactPreference(id, personId, kind, input.getText().toString()));
+            refresh.run();
+        });
+    }
+
+    private Runnable addNotesSection(LinearLayout details, Person person) {
+        LinearLayout section = formGroup(details, "随手记");
+        LinearLayout previews = vertical();
+        section.addView(previews, matchWrap());
+        LinearLayout actions = horizontal();
+        Button add = primaryButton("写一条");
+        add.setOnClickListener(view -> startActivity(ContactNotesActivity.intent(this, person.id, null, true)));
+        actions.addView(add, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Button all = secondaryButton("查看随手记");
+        all.setOnClickListener(view -> startActivity(ContactNotesActivity.intent(this, person.id, null, false)));
+        actions.addView(all, margins(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 8, 0, 0, 0));
+        section.addView(actions, margins(matchWrap(), 0, 5, 0, 0));
+        Runnable refresh = () -> {
+            List<ContactNote> notes = profiles.notes(person.id, 2);
+            all.setVisibility(notes.isEmpty() ? View.GONE : View.VISIBLE);
+            previews.removeAllViews();
+            for (ContactNote note : notes) {
+                Button preview = secondaryButton(note.date().toString() + " · " + note.text());
+                preview.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                preview.setMaxLines(2);
+                preview.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                preview.setOnClickListener(view -> startActivity(ContactNotesActivity.intent(this, person.id, note.id(), false)));
+                previews.addView(preview, margins(matchWrap(), 0, 0, 0, 5));
+            }
+        };
+        refresh.run();
+        return refresh;
     }
 
     private void addBirthdayActions(LinearLayout details, BirthdayCalculator.Upcoming next, long days) {
@@ -555,7 +795,7 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        LinearLayout actions = formGroup(details, "本次生日");
+        LinearLayout actions = details;
         actions.addView(copyWish, matchWrap());
         Button wished = secondaryButton("");
         Button snooze = secondaryButton("晚点提醒");
@@ -604,8 +844,8 @@ public final class MainActivity extends Activity {
         dialog.show();
     }
 
-    private void addGiftSection(LinearLayout details, Person person, int birthdayYear) {
-        LinearLayout section = formGroup(details, "生日礼物");
+    private Runnable addGiftSection(LinearLayout details, Person person, int birthdayYear) {
+        LinearLayout section = formGroup(details, "礼物历史");
         TextView preview = helperText("");
         preview.setMaxLines(2);
         preview.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -629,6 +869,37 @@ public final class MainActivity extends Activity {
         history.setOnClickListener(view -> showGiftHistory(person, birthdayYear, refreshPreview));
         actions.addView(history, margins(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 8, 0, 0, 0));
         section.addView(actions, matchWrap());
+        return refreshPreview;
+    }
+
+    private Runnable addGiftIdeasSection(LinearLayout details, Person person) {
+        LinearLayout section = formGroup(details, "礼物灵感");
+        LinearLayout previews = vertical();
+        section.addView(previews, matchWrap());
+        LinearLayout actions = horizontal();
+        Button add = primaryButton("新增灵感");
+        add.setOnClickListener(view -> startActivity(GiftIdeaActivity.intent(this, person.id, null, true)));
+        actions.addView(add, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Button manage = secondaryButton("查看全部");
+        manage.setOnClickListener(view -> startActivity(GiftIdeaActivity.intent(this, person.id, null, false)));
+        actions.addView(manage, margins(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 8, 0, 0, 0));
+        section.addView(actions, margins(matchWrap(), 0, 6, 0, 0));
+        Runnable refresh = () -> {
+            List<GiftIdea> ideas = database.listIdeas(person.id, true);
+            previews.removeAllViews();
+            manage.setVisibility(ideas.isEmpty() ? View.GONE : View.VISIBLE);
+            for (int index = 0; index < Math.min(ideas.size(), 2); index++) {
+                GiftIdea idea = ideas.get(index);
+                Button item = secondaryButton(idea.name() + " · " + idea.status().label);
+                item.setMaxLines(2);
+                item.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                item.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+                item.setOnClickListener(view -> startActivity(GiftIdeaActivity.intent(this, person.id, idea.id(), false)));
+                previews.addView(item, margins(matchWrap(), 0, 0, 0, 5));
+            }
+        };
+        refresh.run();
+        return refresh;
     }
 
     private void showGiftHistory(Person person, int birthdayYear, Runnable refreshPreview) {
@@ -673,6 +944,7 @@ public final class MainActivity extends Activity {
             item.setPadding(dp(12), dp(10), dp(12), dp(10));
             item.setBackground(roundRectWithStroke(getColor(R.color.paper), 14, 1, getColor(R.color.line)));
             item.addView(text(gift.name, 16, true), matchWrap());
+            if (gift.sentOn != null) item.addView(helperText("送礼 · " + gift.sentOn), margins(matchWrap(), 0, 5, 0, 0));
             if (gift.priceFen != null) {
                 TextView price = text("¥" + gift.priceYuan(), 14, true);
                 price.setTextColor(getColor(R.color.brand));
@@ -723,6 +995,8 @@ public final class MainActivity extends Activity {
         form.addView(yearButton, margins(matchWrap(), 0, 0, 0, 6));
         form.addView(labeled("礼物名称", name));
         form.addView(labeled("实付金额（元，可选）", price));
+        GiftDateField sentOn = new GiftDateField(this, existing == null ? null : existing.sentOn);
+        form.addView(labeled("实际送礼日期", sentOn.button));
         Button more = secondaryButton("更多");
         LinearLayout extraFields = vertical();
         extraFields.addView(labeled("店铺或平台（可选）", source));
@@ -762,7 +1036,7 @@ public final class MainActivity extends Activity {
                     long recordedAt = existing == null ? System.currentTimeMillis() : existing.recordedAt;
                     BirthdayGift gift = new BirthdayGift(id, person.id, year[0],
                             name.getText().toString(), BirthdayGift.parsePriceFen(price.getText().toString()),
-                            source.getText().toString(), link.getText().toString(), notes.getText().toString(), recordedAt);
+                            source.getText().toString(), link.getText().toString(), notes.getText().toString(), recordedAt, sentOn.date());
                     database.saveGift(gift);
                     dialog.dismiss();
                     onChange.run();
@@ -806,8 +1080,9 @@ public final class MainActivity extends Activity {
     }
 
     private void confirmGiftDelete(BirthdayGift gift, AlertDialog editor, Runnable onChange) {
+        String linked = database.isGiftLinked(gift) ? " 原礼物灵感会保留，可以重新转入。" : "";
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("删除生日礼物")
-                .setMessage("确定删除“" + gift.name + "”这条礼物记录吗？")
+                .setMessage("确定删除“" + gift.name + "”这条礼物记录吗？" + linked)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("删除", (ignoredDialog, which) -> {
                     database.deleteGift(gift);
@@ -904,38 +1179,130 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT < 33) toast("祝福已复制");
     }
 
-    private void addBirthdayDetail(LinearLayout root, String label, String value) {
-        LinearLayout row = horizontal();
-        row.setPadding(0, dp(9), 0, dp(9));
-        TextView key = text(label, 13, false);
-        key.setTextColor(getColor(R.color.muted));
-        row.addView(key, new LinearLayout.LayoutParams(dp(104), ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView content = text(value, 15, false);
-        content.setLineSpacing(dp(3), 1);
-        row.addView(content, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        root.addView(row, matchWrap());
+    private void showRelationshipFilter() {
+        chooseGroup(true, groupFilter, chosen -> {
+            groupFilter = chosen;
+            applyListFilters();
+        });
     }
 
-    private void showRelationshipFilter() {
-        List<String> relationships = new ArrayList<>();
-        for (Person person : people) {
-            if (!relationships.contains(person.relationship)) relationships.add(person.relationship);
+    private String groupLabel(String id) {
+        if (id != null) {
+            ContactGroup group = profiles.group(id);
+            if (group != null) return group.name();
         }
-        if (relationshipFilter != null && !relationships.contains(relationshipFilter)) relationships.add(relationshipFilter);
-        relationships.sort(Collator.getInstance(Locale.CHINA));
-        relationships.add(0, null);
-        String[] labels = new String[relationships.size()];
-        for (int i = 0; i < labels.length; i++) labels[i] = relationshipName(relationships.get(i));
+        return "未分组";
+    }
+
+    private void chooseGroup(boolean forFilter, String current, Consumer<String> onSelected) {
+        List<String> ids = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        if (forFilter) {
+            ids.add(null);
+            labels.add("全部分组");
+        }
+        ids.add(forFilter ? "" : null);
+        labels.add("未分组");
+        for (ContactGroup group : profiles.groups()) {
+            ids.add(group.id());
+            labels.add(group.name());
+        }
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("按关系筛选")
-                .setSingleChoiceItems(labels, relationships.indexOf(relationshipFilter), (choiceDialog, index) -> {
-                    relationshipFilter = relationships.get(index);
-                    applyListFilters();
-                    choiceDialog.dismiss();
+                .setTitle(forFilter ? "按分组筛选" : "选择关系分组")
+                .setSingleChoiceItems(labels.toArray(new String[0]), ids.indexOf(current), (shown, index) -> {
+                    shown.dismiss();
+                    onSelected.accept(ids.get(index));
                 })
                 .setNegativeButton("取消", null)
-                .create();
+                .setNeutralButton(forFilter ? "管理分组" : "新建分组", (shown, which) -> {
+                    if (forFilter) showGroupManager();
+                    else editGroup(null, group -> onSelected.accept(group.id()), () -> { });
+                }).create();
         dialog.setOnShowListener(ignored -> styleDialog(dialog));
+        dialog.show();
+    }
+
+    private void showGroupManager() {
+        LinearLayout list = vertical();
+        list.setPadding(dp(20), dp(10), dp(20), dp(10));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("管理关系分组").setView(scroll)
+                .setNegativeButton("关闭", null).setPositiveButton("新建分组", null).create();
+        Runnable refreshGroups = () -> renderGroups(list);
+        refreshGroups.run();
+        dialog.setOnShowListener(ignored -> {
+            styleDialog(dialog);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view ->
+                    editGroup(null, group -> refreshGroups.run(), refreshGroups));
+        });
+        dialog.show();
+    }
+
+    private void renderGroups(LinearLayout list) {
+        list.removeAllViews();
+        list.addView(helperText("自定义分组"), margins(matchWrap(), 0, 0, 0, 5));
+        boolean hasCustom = false;
+        for (ContactGroup group : profiles.groups()) {
+            if (group.builtIn()) continue;
+            hasCustom = true;
+            Button row = secondaryButton(group.name());
+            row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            row.setContentDescription("编辑分组 " + group.name());
+            row.setOnClickListener(view -> editGroup(group, saved -> renderGroups(list), () -> renderGroups(list)));
+            list.addView(row, margins(matchWrap(), 0, 0, 0, 6));
+        }
+        if (!hasCustom) list.addView(helperText("还没有自定义分组"));
+    }
+
+    private void editGroup(ContactGroup existing, Consumer<ContactGroup> onSaved, Runnable onDeleted) {
+        EditText input = edit(existing == null ? "" : existing.name(), "例如 邻居");
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(80)});
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(existing == null ? "新建关系分组" : "编辑关系分组")
+                .setView(shortForm(input)).setNegativeButton("取消", null).setPositiveButton("保存", null);
+        if (existing != null) builder.setNeutralButton("删除分组", (ignored, which) -> {
+            AlertDialog dialog = new AlertDialog.Builder(this).setTitle("删除关系分组")
+                    .setMessage("删除“" + existing.name() + "”后，组内联系人会移到未分组，档案会保留。")
+                    .setNegativeButton("取消", null).setPositiveButton("删除", (shown, answer) -> {
+                        profiles.deleteGroup(existing);
+                        refresh();
+                        onDeleted.run();
+                    }).create();
+            dialog.setOnShowListener(shown -> styleDeleteDialog(dialog));
+            dialog.show();
+        });
+        showInlineEditor(builder, input, () -> {
+            String id = existing == null ? UUID.randomUUID().toString() : existing.id();
+            ContactGroup saved = profiles.saveGroup(new ContactGroup(id, input.getText().toString(), false));
+            refresh();
+            onSaved.accept(saved);
+        });
+    }
+
+    private LinearLayout shortForm(View field) {
+        LinearLayout form = vertical();
+        form.setPadding(dp(20), dp(12), dp(20), dp(8));
+        form.addView(field, matchWrap());
+        return form;
+    }
+
+    private void showInlineEditor(AlertDialog.Builder builder, EditText input, Runnable save) {
+        AlertDialog dialog = builder.create();
+        dialog.setOnShowListener(ignored -> {
+            styleDialog(dialog);
+            input.requestFocus();
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                    | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+                try {
+                    save.run();
+                    dialog.dismiss();
+                } catch (IllegalArgumentException error) {
+                    input.setError(error.getMessage());
+                }
+            });
+        });
         dialog.show();
     }
 
@@ -955,10 +1322,17 @@ public final class MainActivity extends Activity {
 
     private void applyListFilters() {
         if (adapter == null) return;
+        String filterLabel = "全部分组";
+        if ("".equals(groupFilter)) filterLabel = "未分组";
+        else if (groupFilter != null) {
+            ContactGroup group = profiles.group(groupFilter);
+            if (group == null) groupFilter = null;
+            else filterLabel = group.name();
+        }
         String query = searchQuery.trim().toLowerCase(Locale.ROOT);
         visiblePeople.clear();
         for (Person person : people) {
-            if (relationshipFilter != null && !relationshipFilter.equals(person.relationship)) continue;
+            if (groupFilter != null && !groupFilter.equals(person.groupId == null ? "" : person.groupId)) continue;
             if (!query.isEmpty() && !person.name.toLowerCase(Locale.ROOT).contains(query)
                     && !person.relationship.toLowerCase(Locale.ROOT).contains(query)
                     && !person.notes.toLowerCase(Locale.ROOT).contains(query)) continue;
@@ -975,17 +1349,12 @@ public final class MainActivity extends Activity {
             visiblePeople.sort(byName);
         }
         adapter.notifyDataSetChanged();
-        relationshipFilterButton.setText(relationshipName(relationshipFilter) + "  ▾");
-        relationshipFilterButton.setContentDescription("按关系筛选，当前为" + relationshipName(relationshipFilter));
+        relationshipFilterButton.setText(getString(R.string.choice_arrow, filterLabel));
+        relationshipFilterButton.setContentDescription("按分组筛选，当前为" + filterLabel);
         sortButton.setText(sortByDate ? "最近生日  ▾" : "按姓名  ▾");
         peopleCount.setText(people.isEmpty() ? "" : visiblePeople.size() + " 人");
         emptyState.setText(people.isEmpty() ? "还没有生日记录" : "没有找到符合条件的生日");
         emptyState.setVisibility(visiblePeople.isEmpty() ? View.VISIBLE : View.GONE);
-    }
-
-    private static String relationshipName(String relationship) {
-        if (relationship == null) return "全部关系";
-        return relationship.isBlank() ? "未填写关系" : relationship;
     }
 
     private void updatePermissionNotice() {
@@ -1009,13 +1378,12 @@ public final class MainActivity extends Activity {
         scroll.addView(form);
 
         EditText name = edit(draft.name, "例如：林小满");
-        int customRelationshipIndex = RELATIONSHIP_CHOICES.length - 1;
-        int relationshipIndex = exactIndexOf(RELATIONSHIP_CHOICES, draft.relationship);
-        boolean usesCustomRelationship = relationshipIndex < 0 || relationshipIndex == customRelationshipIndex;
-        if (usesCustomRelationship) relationshipIndex = customRelationshipIndex;
-        Spinner relationship = spinner(RELATIONSHIP_CHOICES, relationshipIndex);
-        EditText customRelationship = edit(usesCustomRelationship ? draft.relationship : "", "例如：老师、表姐");
-        LinearLayout customRelationshipBlock = labeled("自定义关系（可不填）", customRelationship);
+        if (existing == null) draft.groupId = ContactGroup.FRIENDS_ID;
+        Button group = secondaryButton(getString(R.string.choice_arrow, groupLabel(draft.groupId)));
+        group.setOnClickListener(view -> chooseGroup(false, draft.groupId, id -> {
+            draft.groupId = id;
+            group.setText(getString(R.string.choice_arrow, groupLabel(id)));
+        }));
         Spinner calendar = spinner(new String[]{"公历", "农历"}, draft.calendarType.equals("lunar") ? 1 : 0);
 
         int initialSolarYear = draft.birthYear == null ? 0 : draft.birthYear;
@@ -1054,6 +1422,9 @@ public final class MainActivity extends Activity {
         lunarPicker.addView(lunarDateRow, matchWrap());
 
         EditText notes = edit(draft.notes, "备注（可不填）");
+        notes.setSingleLine(false);
+        notes.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        notes.setMaxLines(4);
         notes.setSingleLine(false);
         notes.setMinLines(3);
         notes.setGravity(Gravity.TOP | Gravity.START);
@@ -1104,24 +1475,21 @@ public final class MainActivity extends Activity {
 
         LinearLayout basics = formGroup(form, "联系人");
         basics.addView(labeled("姓名", name));
-        basics.addView(labeled("关系", relationship));
-        basics.addView(customRelationshipBlock);
+        basics.addView(labeled("关系分组", group));
+        basics.addView(labeled("简介或备注（可选）", notes));
         LinearLayout birthday = formGroup(form, "生日日期");
         birthday.addView(labeled("历法", calendar));
         birthday.addView(solarPicker, margins(matchWrap(), 0, 5, 0, 4));
         birthday.addView(lunarPicker, margins(matchWrap(), 0, 5, 0, 4));
         birthday.addView(lunarOptions, margins(matchWrap(), 0, 5, 0, 4));
         birthday.addView(febOptions, margins(matchWrap(), 0, 5, 0, 4));
-        LinearLayout reminders = formGroup(form, "提醒与备注");
+        LinearLayout reminders = formGroup(form, "生日提醒");
         reminders.addView(active);
         reminders.addView(labeled("什么时候提醒我", reminderPicker));
-        reminders.addView(labeled("备注", notes));
 
         Runnable updateSolarDate = () -> solarDateSummary.setText(solarDate[0] != 0
                 ? solarDate[0] + "年" + solarDate[1] + "月" + solarDate[2] + "日"
                 : solarDate[1] + "月" + solarDate[2] + "日 · 未记录出生年份");
-        relationship.setOnItemSelectedListener(new SimpleSelectedListener(() ->
-                customRelationshipBlock.setVisibility(relationship.getSelectedItemPosition() == customRelationshipIndex ? View.VISIBLE : View.GONE)));
         leap.setOnCheckedChangeListener((button, checked) -> leapPolicyBlock.setVisibility(checked ? View.VISIBLE : View.GONE));
         Runnable updateOptions = () -> {
             boolean lunar = calendar.getSelectedItemPosition() == 1;
@@ -1139,7 +1507,6 @@ public final class MainActivity extends Activity {
             updateOptions.run();
         }));
         updateSolarDate.run();
-        customRelationshipBlock.setVisibility(usesCustomRelationship ? View.VISIBLE : View.GONE);
         updateOptions.run();
 
         AlertDialog dialog = new AlertDialog.Builder(this)
@@ -1153,9 +1520,6 @@ public final class MainActivity extends Activity {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
                 try {
                     draft.name = name.getText().toString();
-                    draft.relationship = relationship.getSelectedItemPosition() == customRelationshipIndex
-                            ? customRelationship.getText().toString().trim()
-                            : RELATIONSHIP_CHOICES[relationship.getSelectedItemPosition()];
                     draft.calendarType = calendar.getSelectedItemPosition() == 1 ? "lunar" : "solar";
                     if (draft.calendarType.equals("solar")) {
                         draft.month = solarDate[1];
@@ -1446,8 +1810,11 @@ public final class MainActivity extends Activity {
 
     private void confirmDelete(Person person) {
         boolean hasGifts = !database.listGifts(person.id).isEmpty();
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("删除生日资料")
-                .setMessage("确定删除“" + person.name + "”吗？" + (hasGifts ? " 生日礼物记录也会一并删除。" : ""))
+        boolean hasIdeas = !database.listIdeas(person.id, false).isEmpty();
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("删除联系人")
+                .setMessage("确定删除“" + person.name + "”吗？生日、提醒、头像、简介、喜好标签和随手记（含图片）会一并删除。"
+                        + (hasGifts ? " 生日礼物记录也会删除。" : "")
+                        + (hasIdeas ? " 礼物灵感会保留，联系人将变为暂不指定。" : ""))
                 .setNegativeButton("取消", null)
                 .setPositiveButton("删除", (ignoredDialog, which) -> {
                     database.deletePerson(person.id);
@@ -1482,19 +1849,51 @@ public final class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == AVATAR_REQUEST) {
+            String personId = avatarTarget;
+            avatarTarget = null;
+            if (personId != null && resultCode == RESULT_OK && data != null && data.getData() != null) {
+                savePickedAvatar(personId, data.getData());
+            }
+            return;
+        }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         new Thread(() -> {
             try {
                 if (requestCode == IMPORT_REQUEST) {
-                    int count = BackupManager.importFrom(this, uri);
-                    runOnUiThread(() -> { refresh(); toast("已导入 " + count + " 位联系人"); });
+                    BackupManager.ImportResult result = BackupManager.importFrom(this, uri);
+                    runOnUiThread(() -> {
+                        refresh();
+                        String ideas = result.ideas() == 0 ? "" : "、" + result.ideas() + " 条礼物灵感";
+                        toast("已导入 " + result.people() + " 位联系人" + ideas);
+                    });
                 } else if (requestCode == EXPORT_REQUEST) {
                     BackupManager.exportTo(this, uri);
                     runOnUiThread(() -> toast("备份已导出"));
                 }
             } catch (Exception error) { runOnUiThread(() -> toast("操作失败：" + error.getMessage())); }
         }, "backup-io").start();
+    }
+
+    private void savePickedAvatar(String personId, Uri uri) {
+        new Thread(() -> {
+            try (BirthdayDatabase photoDatabase = new BirthdayDatabase(this)) {
+                byte[] photo = StoredPhoto.AVATAR.read(getApplicationContext(), uri);
+                photoDatabase.profiles().saveAvatar(personId, photo);
+                runOnUiThread(() -> {
+                    if (!isDestroyed()) {
+                        refreshAvatarDisplays();
+                    }
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (!isDestroyed()) {
+                        toast("无法保存头像");
+                    }
+                });
+            }
+        }, "contact-avatar").start();
     }
 
     private void requestNotificationPermission() {
@@ -1662,7 +2061,7 @@ public final class MainActivity extends Activity {
     private GradientDrawable heroBackground() {
         GradientDrawable value = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{getColor(R.color.brand_deep), getColor(R.color.brand_mid)});
+                new int[]{getColor(R.color.hero_start), getColor(R.color.hero_end)});
         value.setCornerRadius(dp(28));
         return value;
     }
@@ -1704,11 +2103,6 @@ public final class MainActivity extends Activity {
     private static int indexOf(String[] values, String target) {
         for (int index = 0; index < values.length; index++) if (values[index].equals(target)) return index;
         return 0;
-    }
-
-    private static int exactIndexOf(String[] values, String target) {
-        for (int index = 0; index < values.length; index++) if (values[index].equals(target)) return index;
-        return -1;
     }
 
     private static int requiredNumber(EditText field, String label) {
@@ -1787,6 +2181,12 @@ public final class MainActivity extends Activity {
             dateBadge.addView(day);
             card.addView(dateBadge, new LinearLayout.LayoutParams(dp(51), dp(54)));
 
+            byte[] avatarPhoto = profiles.avatar(person.id);
+            if (avatarPhoto != null) {
+                FrameLayout avatar = new FrameLayout(MainActivity.this);
+                NiannianUi.showAvatar(avatar, person.name, avatarPhoto, 32, true);
+                card.addView(avatar, margins(new LinearLayout.LayoutParams(dp(32), dp(32)), 10, 0, 0, 0));
+            }
             LinearLayout copy = vertical();
             TextView name = text(person.name, 16, true);
             name.setSingleLine(true);

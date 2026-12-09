@@ -1,0 +1,19 @@
+<resources>
+    <color name="brand">#F0B1C0</color>
+    <color name="brand_deep">#F7CDCB</color>
+    <color name="brand_gentle">#52363F</color>
+    <color name="primary_fill">#E6A2B4</color>
+    <color name="hero_start">#50313A</color>
+    <color name="hero_end">#713C50</color>
+    <color name="paper">#251C1E</color>
+    <color name="surface">#332629</color>
+    <color name="card">#302427</color>
+    <color name="ink">#F7E8E4</color>
+    <color name="muted">#D3B9B6</color>
+    <color name="line">#634C52</color>
+    <color name="on_brand">#39202A</color>
+    <color name="warning_background">#553B29</color>
+    <color name="warning_text">#FFD6AB</color>
+    <color name="ripple_on_light">#30F0B1C0</color>
+    <color name="danger">#FFB6A0</color>
+</resources>

@@ -131,7 +131,7 @@ final class BirthdayMonthView extends LinearLayout {
             marker.topMargin = dp(3);
             day.addView(dot, marker);
         }
-        int background = selected ? R.color.brand : count > 0 ? R.color.brand_gentle : R.color.paper;
+        int background = selected ? R.color.primary_fill : count > 0 ? R.color.brand_gentle : R.color.paper;
         day.setBackground(NiannianUi.pressable(getContext(), getContext().getColor(background), 13,
                 isToday && !selected ? getContext().getColor(R.color.brand) : 0, selected));
         day.setContentDescription(date.getMonthValue() + "月" + date.getDayOfMonth() + "日，"
