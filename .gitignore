@@ -33,6 +33,7 @@
 *.key
 *.jks
 *.keystore
+*.p12
 
 # Android local build products and signing state
 /android/.gradle/

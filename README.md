@@ -1,56 +1,53 @@
-# 念念 · Android 离线版
+# 念念 · BirthdayReminder
 
-念念把亲友的生日、喜好、随手记和礼物保存在手机本地。支持公历、农历和闰月，无需注册或登录。断网时也可以查看和编辑记录、接收本地通知。
+念念是一款离线 Android 生日提醒工具。把亲友的生日、喜好和送过的礼物记在手机里，到日子前留出时间准备，生日当天也能记得送上祝福。
 
-**当前源码 · v0.15.0** · `versionCode 18` · Android 8.0+（API 26）
+**v0.15.0** · Android 8.0+ · 无需登录
 
-[Android 离线版源码](https://github.com/00Man00/BirthdayReminder/tree/codex/android-offline-mainland) · [项目首页](https://github.com/00Man00/BirthdayReminder/tree/main)
+## 能做什么
+
+- **记生日、收提醒** · 支持公历、农历和闰月，可给每位亲友设置不同的提醒节点。点开系统通知可以查看生日详情、稍后再提醒，或标记已祝福。
+- **在桌面看倒计时** · 添加「念念」小组件，查看最近生日。可以更换底色、设置背景照片并调节透明度和模糊程度。
+- **记录礼物和灵感** · 在生日详情记录送过的礼物，按年份回看。在礼物灵感库里先收藏想法，选定亲友或实际送出后可以关联到记录。
+- **记下亲友喜好** · 用关系分组、头像、喜好标签和带照片的随手记整理亲友资料。随手记也可转为礼物灵感。
+- **回顾年度心意** · 按年查看送出的礼物、涉及的亲友、已记录的金额、新增灵感和随手记。可以查看每月趋势并保存年度回顾卡片，金额和姓名可自行选择是否显示。
+
+联系人、礼物、设置和随手记存放在设备本地。断网时可以编辑记录、接收本地通知和查看小组件。需要邮件时可另行配置 SMTP，邮件发送需要联网。
+
+换手机前可导出 JSON，安装后再导入。备份包含联系人、礼物、喜好、随手记和相关照片，也兼容原 Web 版的 `schemaVersion: 1` 备份。备份文件需私下保存，SMTP 授权码需在新设备重新配置。
+
+## 应用截图
+
+<img src="docs/images/android-v0.15.0-annual-review.png" alt="年度心意页，显示礼物汇总和每月趋势" width="270"> <img src="docs/images/android-v0.15.0-widget.png" alt="Android 桌面上的念念生日倒计时小组件" width="270">
+
+截图来自 v0.15.0 的 Android 模拟器，使用示例数据。
 
 ## 下载与安装
 
-- **体验 v0.15.0** · 打开 [Android APK 构建记录](https://github.com/00Man00/BirthdayReminder/actions/workflows/android-apk.yml?query=branch%3Acodex%2Fandroid-offline-mainland)，在成功构建的 Artifacts 中下载 `app-debug.apk`。下载需登录 GitHub，产物保留 14 天。覆盖安装时需使用与已安装版本相同的签名证书。
+- **体验 v0.15.0** · 登录 GitHub，打开 `main` 最近一次成功的 [Android APK 构建](https://github.com/00Man00/BirthdayReminder/actions/workflows/android-apk.yml?query=branch%3Amain)，在 Artifacts 中下载 `app-debug.apk`。产物保留 14 天。
 - **下载 v0.9.2 正式版** · [签名安装包（ZIP）](https://github.com/00Man00/BirthdayReminder/releases/download/v0.9.2/niannian-android-v0.9.2-noncommercial.zip)。解压后打开 APK。
 
-## v0.15.0 更新
-
-- 从侧边菜单打开「年度心意」，按年回顾正式礼物、涉及的亲友、已记录金额、新增灵感和随手记。支持切换金额与数量趋势、查看每月礼物，以及按联系人当前关系分组汇总。
-- 正式礼物可填写实际送礼日期。缺少日期的旧记录按所属生日年份计入年度，在回顾中单独列出；缺少金额的记录单独计数。历史祝福次数因缺少完整记录而省略。详见 [统计口径与数据迁移](docs/ANDROID_APP_IMPLEMENTATION.md#0150-年度心意)。
-- 年度回顾卡片可预览并保存为 PNG。默认仅显示汇总，保存前可分别选择显示金额和姓名。
-
-## 此前更新
-
-- **v0.14.0 · 亲友档案** · 自定义头像、关系分组、喜好标签和带照片的随手记。可在联系人列表按分组筛选，并将随手记转为礼物灵感。界面跟随系统深色模式。
-- **v0.13.0 · 礼物灵感** · 从侧边菜单收藏与筛选礼物。可在想好送给谁之后再关联亲友，送出时将灵感转入正式记录。
-- **v0.12.0 · 礼物记录** · 在生日详情记录本次礼物，填写可选的金额、店铺和商品链接，按生日年份回看。
-
-## 使用
-
-1. 添加联系人，选择公历或农历生日，并按需要设置每个人的提醒节点，例如提前 7 天和生日当天。
-2. 在提醒设置中查看下一次提醒时间和通知权限。可点「1 分钟后测试通知」验证通知。如设备提示，可在系统设置中允许「闹钟和提醒」。通知时机取决于设备权限和后台限制。
-3. 点开生日提醒可查看本次生日详情，选择「晚点提醒」或「标记已祝福」。标记后会停止这次生日的后续提醒，可撤销。
-4. 在 Android 桌面添加「念念」小组件，可查看最近生日的倒计时，调整底色、照片透明度和模糊程度。
-5. 需要邮件提醒时，可在应用内设置 QQ、163 或自定义 SSL SMTP。邮件发送需要网络，SMTP 授权码通过 Android Keystore 加密保存在本机。
-6. 用 JSON 备份联系人、喜好、随手记、礼物记录、灵感和相关照片。支持恢复早期 Android 备份及原 Web 版的 `schemaVersion: 1` 备份。备份含联系人资料，需私下保存。SMTP 授权码需在新设备上重新配置。
-
-<img src="docs/images/android-v0.9.2-widget-settings.png" alt="念念小组件设置，展示底色与照片调节" width="270">
-
-*小组件示意图，截于 Android v0.9.2，使用示例资料。*
+在 Android 设备上打开 APK，按系统提示允许安装。首次使用时允许通知，并在提醒设置中安排一条测试通知。已有安装只能用同签名的 APK 覆盖升级。更换签名前请先导出备份，卸载会移除应用在设备上的数据。
 
 ## 从源码构建
 
-使用 JDK 17、Gradle 8.13 和 Android SDK 36。从仓库根目录进入 Android 工程后运行以下命令。
+使用 JDK 17、Gradle 8.13、Android SDK 36 和 Build Tools 35.0.0。在仓库根目录运行以下命令。
 
 ```bash
 cd android
 gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
 ```
 
-调试 APK 位于 `android/app/build/outputs/apk/debug/app-debug.apk`。正式 APK 更新需使用既有发布证书签名，签名和真机验收步骤见 [Android 实施说明](docs/ANDROID_APP_IMPLEMENTATION.md)。
+调试包位于 `android/app/build/outputs/apk/debug/app-debug.apk`。Release 构建输出 `android/app/build/outputs/apk/release/app-release-unsigned.apk`，安装前需签名。详见 [Android 实施说明](docs/ANDROID_APP_IMPLEMENTATION.md)。
 
-应用由 Java 和原生 Android SDK 实现，联系人与设置存入 SQLite。系统通知由 AlarmManager 调度，邮件发送由 JobScheduler 在有网络时处理。
+## 产品历程
+
+| 阶段 | 实现与取舍 |
+| --- | --- |
+| [Web MVP](https://github.com/00Man00/BirthdayReminder/tree/archive/web-online) | 先验证记录生日、计算下一次生日和自动发邮件的流程。使用 OpenAI Sites、Cloudflare D1、Resend 和 GitHub Actions。已归档，停止维护。 |
+| [Android WebView 联网版](https://github.com/00Man00/BirthdayReminder/tree/archive/android-webview) | 增加可安装的手机入口和私人访问口令，应用仍依赖 Web 站点。已归档，停止维护。 |
+| Android 原生离线版 | 为了适应网络受限的使用场景，把联系人、日期计算和提醒放到手机上。后续陆续加入小组件、礼物记录、灵感库、亲友档案和年度心意。当前在 `main` 维护。 |
 
 ## 许可证
 
-项目自有代码采用 [PolyForm Noncommercial License 1.0.0（非商业许可）](LICENSE)。
-
-第三方依赖的授权信息见 [第三方许可](THIRD_PARTY_NOTICES.md)。
+项目自有代码采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。此前版本的授权见 [许可历史](LICENSE-HISTORY)，农历库的授权见 [第三方许可](THIRD_PARTY_NOTICES.md)。

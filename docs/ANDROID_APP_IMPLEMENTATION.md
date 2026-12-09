@@ -1,6 +1,6 @@
 # 念念 Android 离线版实施说明
 
-本文件描述 `codex/android-offline-mainland` 分支。该分支针对中国大陆无梯子环境，APK 不再打开 OpenAI Sites，也不再依赖 D1、Resend、GitHub 定时任务或应用登录口令。
+本文件描述 `main` 上的 Android 原生离线版。应用使用原生界面和本地 SQLite，系统在设备上安排通知。启用 SMTP 邮件时需要联网。
 
 ## 已实现
 
@@ -57,7 +57,7 @@ cd android
 gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
 ```
 
-GitHub 工作流 `.github/workflows/android-apk.yml` 会执行相同测试，并分别上传 `app-debug.apk` 与 `app-release-unsigned.apk`。未签名 Release 包只用于本地签名，不能直接安装。
+GitHub 工作流 `.github/workflows/android-apk.yml` 在 `main` 收到 push 时自动运行，也可以手动运行。工作流执行相同测试，并分别上传 `app-debug.apk` 与 `app-release-unsigned.apk`。未签名 Release 包只用于本地签名，不能直接安装。
 
 ## 正式版签名
 

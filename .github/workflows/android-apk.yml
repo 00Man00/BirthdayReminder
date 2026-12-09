@@ -3,8 +3,7 @@ name: 念念 Android APK
 on:
   push:
     branches:
-      - codex/android-apk-auth
-      - codex/android-offline-mainland
+      - main
   workflow_dispatch:
 
 permissions:
