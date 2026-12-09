@@ -24,10 +24,11 @@
 
 ## 下载与安装
 
-- **体验 v0.15.0** · 登录 GitHub，打开 `main` 最近一次成功的 [Android APK 构建](https://github.com/00Man00/BirthdayReminder/actions/workflows/android-apk.yml?query=branch%3Amain)，在 Artifacts 中下载 `app-debug.apk`。产物保留 14 天。
-- **下载 v0.9.2 正式版** · [签名安装包（ZIP）](https://github.com/00Man00/BirthdayReminder/releases/download/v0.9.2/niannian-android-v0.9.2-noncommercial.zip)。解压后打开 APK。
+- **下载 v0.15.0 正式版** · [直接下载已签名 APK](https://github.com/00Man00/BirthdayReminder/releases/download/v0.15.0/niannian-android-v0.15.0.apk) · [版本说明](https://github.com/00Man00/BirthdayReminder/releases/tag/v0.15.0) · [SHA-256 校验文件](https://github.com/00Man00/BirthdayReminder/releases/download/v0.15.0/SHA256SUMS.txt)。无需登录 GitHub。
+- **开发测试** · 登录 GitHub，从 `main` 最近一次成功的 [Android APK 构建](https://github.com/00Man00/BirthdayReminder/actions/workflows/android-apk.yml?query=branch%3Amain) 下载 `app-debug.apk`。产物保留 14 天。调试包使用独立签名。
+- **历史版本** · [v0.9.2 正式版](https://github.com/00Man00/BirthdayReminder/releases/tag/v0.9.2)。
 
-在 Android 设备上打开 APK，按系统提示允许安装。首次使用时允许通知，并在提醒设置中安排一条测试通知。已有安装只能用同签名的 APK 覆盖升级。更换签名前请先导出备份，卸载会移除应用在设备上的数据。
+在 Android 设备上打开 APK，按系统提示允许安装。已有同签名的正式版可直接覆盖升级。首次使用时允许通知，并在提醒设置中安排一条测试通知。遇到签名冲突时，先在旧版中导出 JSON 备份，卸载会移除应用在设备上的数据。
 
 ## 从源码构建
 
