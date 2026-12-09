@@ -1,13 +1,15 @@
 # 念念 · Android 联网版（历史方案）
 
-此分支记录 Android WebView 与访问口令方案，应用依赖 Web 站点。当前 Android 版本见 [离线版说明](https://github.com/00Man00/BirthdayReminder/blob/codex/android-offline-mainland/README.md)，原 Web 版入口见 [项目首页](https://github.com/00Man00/BirthdayReminder/tree/main)。
+> **历史归档** · 此分支保存历史 Android WebView 联网版和访问口令方案，已归档并停止维护。下方为保留的历史说明。 [当前 Android 原生离线版](https://github.com/00Man00/BirthdayReminder/tree/main)。
+
+此分支记录 Android WebView 与访问口令方案，应用依赖 Web 站点。当前 Android 版本见 [离线版说明](https://github.com/00Man00/BirthdayReminder/blob/main/README.md)，原 Web 版入口见 [Web 归档](https://github.com/00Man00/BirthdayReminder/tree/archive/web-online)。
 
 **念念**是一款不会要求你每天登录检查的生日提醒工具：把重要的人和生日存好，系统会按每个人的提醒计划自动计算下一次生日，并通过邮件提醒你准备礼物或当天送上祝福。
 
 > 仓库：`00Man00/BirthdayReminder`  
 > 技术栈：Vinext / React、Cloudflare D1、OpenAI Sites、Resend、GitHub Actions
 
-> 本分支保留访问口令登录方案的历史文档。Web 版维护流程见 [默认分支的运维指南](https://github.com/00Man00/BirthdayReminder/blob/main/docs/OPERATIONS.md)。
+> 本分支保留访问口令登录方案的历史文档。Web 版维护流程见 [Web 归档的运维指南](https://github.com/00Man00/BirthdayReminder/blob/archive/web-online/docs/OPERATIONS.md)。
 
 ## 能做什么
 
